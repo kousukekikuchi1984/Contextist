@@ -9,7 +9,7 @@ The Lean + Veil specification covers the transaction and replay contract exercis
 - An ordinary commit requires the expected head and generation to match, and records the new head, binding, and receipt together.
 - Activation requires a published release, approval at commit time, and a staged migration based on the current head. It advances the head and generation together.
 - An exact replay selects an existing receipt and leaves durable state unchanged. A replay must match the principal, prior head, change kind, and an abstract payload fingerprint. Rejection is represented by a disabled transition.
-- The safety clauses check head/release agreement, retained access to the initial revision, receipt references, at most one commit per source revision, approval present at activation, and preservation of the mandatory marker.
+- The safety clauses check head/release agreement, retained access to the initial revision, receipt references, at most one commit per source revision, approval and the correct grant epoch at activation, and preservation of the mandatory marker.
 
 The model treats the store commit as one atomic transition. It is separate from the SQLite implementation and assumes that release digests identify content. It abstracts over the authentication of governance principals, conflicting artifact publication, multiple target releases, SQL crash recovery, evidence validity, and the completeness of real applicability rules.
 
@@ -24,11 +24,11 @@ git -C /tmp/contextist-veil checkout --detach b1128cc5e0df337443b268e3c78dd2aaab
 (
   cd /tmp/contextist-veil
   lake build Veil
-  lake env lean --root="$contextist_model" "$contextist_model/Activation.lean"
 )
+sh "$contextist_model/verify.sh" /tmp/contextist-veil
 ```
 
-The file configures Veil's interpreted model checker for six transitions from the initial state. Symbolic trace queries also check that an authorized activation is reachable and that revocation blocks a staged activation even after a new grant. These checks are bounded. Proving the invariants for arbitrary executions and establishing refinement to SQLite are separate obligations. [Veil model checking guide](https://github.com/verse-lab/veil/blob/b1128cc5e0df337443b268e3c78dd2aaabf2706e/docs/ModelChecker-Guide.md)
+Veil's interpreted checker explores up to six transitions from the initial state. The script first requires a successful check of the model's seven safety properties. It then removes each of two activation guards in a temporary copy and requires Veil to find a counterexample to the corresponding property. Removing live approval permits activation after revocation. Removing the grant-epoch match permits activation under a fresh grant with an earlier preparation. The temporary variants exercise that the checked behavior is reachable and that each guard matters. These are bounded checks. The pinned SMT preprocessing path encountered a tactic error on symbolic traces involving `Fin` fields, so the verification uses Veil’s concrete model checker for all three runs. [Veil model checking guide](https://github.com/verse-lab/veil/blob/b1128cc5e0df337443b268e3c78dd2aaabf2706e/docs/ModelChecker-Guide.md)
 
 ## Rust correspondence
 

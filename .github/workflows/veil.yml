@@ -35,8 +35,4 @@ jobs:
           build: true
           test: false
       - name: Check Contextist activation
-        shell: bash
-        working-directory: .veil-upstream
-        run: |
-          lake env lean --root="$GITHUB_WORKSPACE/formal" "$GITHUB_WORKSPACE/formal/Activation.lean" | tee "$RUNNER_TEMP/veil.log"
-          grep -F 'No violation (explored ' "$RUNNER_TEMP/veil.log"
+        run: sh formal/verify.sh .veil-upstream

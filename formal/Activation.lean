@@ -25,6 +25,7 @@ function approvalEpoch : work → actor → Fin 3
 function preparedBase : work → actor → Option (Fin 3)
 function preparedEpoch : work → actor → Fin 3
 relation hadApprovalAtActivation : work → Bool
+relation usedCurrentPreparation : work → Bool
 
 function receipt : work → command → Option (Fin 3)
 function consumedBase : work → command → Option (Fin 3)
@@ -46,6 +47,7 @@ after_init {
   preparedBase WorkIx ActorIx := none
   preparedEpoch WorkIx ActorIx := 0
   hadApprovalAtActivation WorkIx := false
+  usedCurrentPreparation WorkIx := false
   receipt WorkIx CommandIx := none
   consumedBase WorkIx CommandIx := none
   payload WorkIx CommandIx := false
@@ -89,7 +91,8 @@ action commit (w : work) (a : actor) (c : command) (fingerprint : Bool)
 }
 
 action activate (w : work) (a : actor) (c : command) (expected : Fin 3) {
-  require publishedV2 ∧ approval w a ∧ ¬ generationV2 w
+  require publishedV2 ∧ ¬ generationV2 w
+  require approval w a
   require preparedBase w a = some expected ∧ head w = expected ∧ expected < 2
   require preparedEpoch w a = approvalEpoch w a
   require receipt w c = none
@@ -98,6 +101,7 @@ action activate (w : work) (a : actor) (c : command) (expected : Fin 3) {
   binding w next := some true
   mandatoryConstraint w next := mandatoryConstraint w expected
   hadApprovalAtActivation w := approval w a
+  usedCurrentPreparation w := decide (preparedEpoch w a = approvalEpoch w a)
   principal w c := a
   payload w c := decide (preparedEpoch w a = 2)
   activationReceipt w c := true
@@ -123,38 +127,13 @@ safety [one_commit_per_base] ∀ (w : work) (c d : command) (r : Fin 3),
   consumedBase w c = some r ∧ consumedBase w d = some r → c = d
 safety [activation_required_live_approval] ∀ (w : work),
   generationV2 w → publishedV2 ∧ hadApprovalAtActivation w
+safety [activation_used_current_preparation] ∀ (w : work),
+  generationV2 w → usedCurrentPreparation w
 safety [migration_preserves_mandatory_constraint] ∀ (w : work) (r : Fin 3),
   binding w r ≠ none → mandatoryConstraint w r
 
 #gen_spec
 
 #model_check interpreted { work := Fin 2, actor := Fin 2, command := Fin 2 } {} (maxDepth := 6) (sequential := true)
-
-sat trace [authorized_activation] {
-  publish
-  grant
-  stage
-  activate
-  assert (∃ (w : work), generationV2 w)
-}
-
-unsat trace [revoked_preparation] {
-  publish
-  grant
-  stage
-  revoke
-  assert (∀ (w : work) (a : actor), ¬ approval w a)
-  activate
-}
-
-unsat trace [regrant_requires_fresh_preparation] {
-  publish
-  grant
-  stage
-  revoke
-  assert (∀ (w : work) (a : actor), ¬ approval w a)
-  grant
-  activate
-}
 
 end ContextistActivation
