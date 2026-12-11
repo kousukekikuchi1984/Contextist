@@ -8,6 +8,7 @@ on:
       - 'src/**'
       - 'tests/**'
       - 'poc/open-ontology/fixtures/**'
+      - 'poc/decision-rationale/**'
 
 permissions:
   contents: read
@@ -30,3 +31,6 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/prov-rdf"
           "$RUNNER_TEMP/prov-rdf/bin/python" -m pip install -r tests/prov-export-requirements.txt
           "$RUNNER_TEMP/prov-rdf/bin/python" tests/prov_export.py target/debug/contextist
+      - name: Compare IBIS and the decision rationale profile
+        run: |
+          "$RUNNER_TEMP/prov-rdf/bin/python" -B poc/decision-rationale/verify.py target/debug/contextist
