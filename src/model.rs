@@ -388,6 +388,18 @@ impl Snapshot {
         }
     }
 
+    pub(crate) fn has_recorded_observation(&self, id: &str, evidence: Option<&str>) -> bool {
+        self.entities
+            .iter()
+            .any(|entity| entity.kind == Kind::Observation && entity.id == id)
+            && self
+                .links
+                .iter()
+                .filter(|link| link.relation == Relation::DocumentedBy && link.from == id)
+                .map(|link| link.to.as_str())
+                .eq(evidence)
+    }
+
     pub(crate) fn migrate(&mut self) -> Result<()> {
         require(Release::identify(&self.release)? == Release::V1, || {
             "activation only supports V1 to V2".into()

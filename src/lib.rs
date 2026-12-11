@@ -1,11 +1,13 @@
 mod governance;
 mod ir;
 mod model;
+mod provenance;
 mod query;
 mod store;
 
 pub use ir::handoff_from_ir;
 pub use model::{Binding, Release, Snapshot};
+pub use provenance::export_provenance;
 pub use query::handoff;
 pub use store::{Change, Head, Request, Store};
 
