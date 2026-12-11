@@ -1,3 +1,4 @@
+mod governance;
 mod ir;
 mod model;
 mod query;
@@ -22,6 +23,12 @@ pub enum Error {
     Stale { expected: Head, current: Head },
     #[error("command ID {0} was already used for a different request")]
     CommandReuse(String),
+    #[error("release {0} is already published with different bytes")]
+    ReleaseConflict(String),
+    #[error("release {0} with the requested digest is not published")]
+    Unpublished(String),
+    #[error("activation authorization denied: {0}")]
+    Unauthorized(&'static str),
     #[error(transparent)]
     Sql(#[from] rusqlite::Error),
     #[error(transparent)]

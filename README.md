@@ -4,10 +4,10 @@ Contextist is a proposed durable context layer for AI agents that plan, coordina
 
 In the Software Factory, the Outer Loop Agent consumes this context. Allocist assigns resources, Delegist hands off execution, and the execution runtime manages agent lifecycles and isolation. Each component can operate independently.
 
-This repository contains the initial design, an Open Ontology experiment, and a durable Rust prototype. The Rust prototype can reopen work, read older revisions, and migrate and activate a second ontology release in one SQLite transaction.
+This repository contains the initial design, an Open Ontology experiment, and a durable Rust prototype. The Rust prototype can reopen work, read older revisions, and activate an approved ontology release in one SQLite transaction.
 
 - [Run the durable Rust prototype](docs/durable-rust.md)
 - [Run the Open Ontology PoC and automated tests](poc/open-ontology/README.md)
 - [Context architecture](docs/architecture.md) and [ontology evolution](docs/ontology-evolution.md)
 - [Open Ontology investigation](docs/research/open-ontology.md) and [adoption decision record](docs/adr/0001-ontology-foundation.md)
-- [Formal verification requirements](docs/formal-verification.md)
+- [Lean + Veil activation model](formal/README.md) and [formal verification requirements](docs/formal-verification.md)

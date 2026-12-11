@@ -1,10 +1,10 @@
 # Ontology activation protocol
 
-This is the first Lean + Veil specification for the proposed milestone. It covers the transaction and replay contract exercised in [PR #2](https://github.com/kousukekikuchi1984/Contextist/pull/2) and adds the publication, staging, approval, and revocation rules proposed for the Rust store.
+The Lean + Veil specification covers the transaction and replay contract exercised in [PR #2](https://github.com/kousukekikuchi1984/Contextist/pull/2) and the Rust store’s publication, staging, approval, and revocation rules.
 
 ## Model
 
-[Activation.lean](Activation.lean) models two works, two principals, and two command IDs per work in the default check. Each work starts at revision 0, representing the imported V1 snapshot, and can advance two more revisions. The version flag represents the pinned release digest and its activation generation for the V1-to-V2 transition. The V2 release has one fixed digest in this model. Grants and revocations come from a trusted governance input and are scoped to one work and principal. The model treats one mandatory constraint as a marker copied from parent to child during an ordinary write or migration.
+[Activation.lean](Activation.lean) models two works, two principals, and two command IDs per work in the default check. Each work starts at revision 0, representing the imported V1 snapshot, and can advance two more revisions. The version flag represents the pinned release digest and its activation generation for the V1-to-V2 transition. The V2 release has one fixed digest in this model. Grants and revocations come from a trusted governance input and are scoped to one work and principal. The finite model allows two grant epochs per principal and work. A preparation made under a revoked approval cannot be used under a later grant. The model treats one mandatory constraint as a marker copied from parent to child during an ordinary write or migration.
 
 - An ordinary commit requires the expected head and generation to match, and records the new head, binding, and receipt together.
 - Activation requires a published release, approval at commit time, and a staged migration based on the current head. It advances the head and generation together.
@@ -28,10 +28,8 @@ git -C /tmp/contextist-veil checkout --detach b1128cc5e0df337443b268e3c78dd2aaab
 )
 ```
 
-The file configures Veil's interpreted model checker for six transitions from the initial state. A passing run establishes the six properties only within that finite search. The Lean + Veil run has not been completed in this workspace. An independent finite transcription explored 27,739 states and found the trace `publish → grant → stage → revoke → activate` when the activation-time approval guard was removed. This exercises the intended guard, while compilation, Veil checking, unbounded induction, and Rust trace conformance remain distinct obligations. [Veil model checking guide](https://github.com/verse-lab/veil/blob/b1128cc5e0df337443b268e3c78dd2aaabf2706e/docs/ModelChecker-Guide.md)
+The file configures Veil's interpreted model checker for six transitions from the initial state. Symbolic trace queries also check that an authorized activation is reachable and that revocation blocks a staged activation even after a new grant. These checks are bounded. Proving the invariants for arbitrary executions and establishing refinement to SQLite are separate obligations. [Veil model checking guide](https://github.com/verse-lab/veil/blob/b1128cc5e0df337443b268e3c78dd2aaabf2706e/docs/ModelChecker-Guide.md)
 
-## Proposed implementation milestone
+## Rust correspondence
 
-Add a release registry and an authorized activation transaction to the existing Rust store. Store immutable artifact bytes under their digests, bind approvals to the target work and release, and check approval and the source head in the same transaction that writes the migrated head and receipt. Continue using the release and query contract bound to each historical revision.
-
-The acceptance tests should cover an unpublished release, a reused release ID with different bytes, a wrong work or principal, revocation between staging and activation, two candidates racing from the same head, an ordinary write invalidating a staged migration, and a failed write leaving the old head and receipt state intact. Replay successful and rejected model traces against Rust. An exact replay after revocation can return the historical receipt subject to current read authorization, and cannot reactivate the release. Introduce a second domain once this boundary is stable enough to exercise it.
+Rust integration tests exercise the same successful activation and revocation sequences, as well as rejected digest substitutions, different work and principal, stale preparations, competing activations, and a failed receipt insert. The regrant test checks that a new approval requires a fresh preparation. The Rust store preserves command receipts after revocation for exact retries by the same principal. [Rust reproduction and trust boundary](../docs/durable-rust.md)

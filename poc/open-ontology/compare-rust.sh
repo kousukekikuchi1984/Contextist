@@ -16,13 +16,22 @@ sh "$poc/run.sh" "$upstream" demo > "$scratch/triplex.json"
 sh "$poc/run.sh" "$upstream" ir-v1 > "$scratch/v1.json"
 sh "$poc/run.sh" "$upstream" ir-v2 > "$scratch/v2.json"
 
-cargo run --locked --quiet -- import "$scratch/store.db" catalog "$poc/fixtures/context-v1.json" > "$scratch/head.json"
-cargo run --locked --quiet -- check-ir "$scratch/store.db" catalog 4 "$scratch/v1.json" > "$scratch/before.json"
-cat > "$scratch/activate.json" <<'JSON'
-{"expected":{"revision":4,"generation":1},"command_id":"parity-activate","actor":"local-operator","change":{"type":"activate_v2"}}
+run_rust() {
+  cargo run --locked --quiet -- "$@"
+}
+
+db="$scratch/store.db"
+v2_digest=sha256:4039d5168bd2adb1cd5b7530d3a64af76e2d3ef39bc1c2fd74be7e9491c13bc8
+run_rust import "$db" catalog "$poc/fixtures/context-v1.json" > "$scratch/head.json"
+run_rust check-ir "$db" catalog 4 "$scratch/v1.json" > "$scratch/before.json"
+run_rust publish "$db" contextist@2 "$v2_digest" "$scratch/v2.json" > /dev/null
+approval=$(run_rust approve "$db" catalog local-operator contextist@2 "$v2_digest")
+preparation=$(run_rust prepare "$db" catalog local-operator "$approval" 4 1)
+cat > "$scratch/activate.json" <<JSON
+{"expected":{"revision":4,"generation":1},"command_id":"parity-activate","actor":"local-operator","change":{"type":"activate","preparation":$preparation}}
 JSON
-cargo run --locked --quiet -- commit "$scratch/store.db" catalog "$scratch/activate.json" > "$scratch/head.json"
-cargo run --locked --quiet -- check-ir "$scratch/store.db" catalog 5 "$scratch/v2.json" > "$scratch/after.json"
+run_rust commit-as "$db" catalog local-operator "$scratch/activate.json" > "$scratch/head.json"
+run_rust check-ir "$db" catalog 5 "$scratch/v2.json" > "$scratch/after.json"
 
 node - "$scratch" <<'JS'
 const assert = require("node:assert/strict");

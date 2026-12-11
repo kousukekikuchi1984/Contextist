@@ -2,7 +2,7 @@
 
 ## Model the commit protocol first
 
-The [activation model](../formal/README.md) starts with the commit and replay contract from PR #2 and adds the proposed publication and approval checks.
+The [activation model](../formal/README.md) starts with the commit and replay contract from PR #2 and adds publication and approval checks for the authorized activation milestone.
 
 Use Lean for the state and invariant definitions and Veil for transitions and interleavings. Start with one abstract transactional store and two works, two competing sessions, and two published releases. Model revisions as immutable records with a work, parent, release binding, and facts. Represent work heads and activation generations separately. Other state includes release definitions, grants, authorizations of candidate digests, and committed request IDs. Model digest equality as content identity under a collision-resistance assumption.
 

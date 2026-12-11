@@ -2,6 +2,9 @@ module
 
 public import Veil
 
+set_option veil.violationIsError true
+set_option maxHeartbeats 0
+
 veil module ContextistActivation
 
 type work
@@ -18,7 +21,9 @@ relation mandatoryConstraint : work → Fin 3 → Bool
 -- The governance input is trusted here. The proposal targets the fixed V2 digest.
 individual publishedV2 : Bool
 relation approval : work → actor → Bool
+function approvalEpoch : work → actor → Fin 3
 function preparedBase : work → actor → Option (Fin 3)
+function preparedEpoch : work → actor → Fin 3
 relation hadApprovalAtActivation : work → Bool
 
 function receipt : work → command → Option (Fin 3)
@@ -37,7 +42,9 @@ after_init {
   mandatoryConstraint W R := decide (R = 0)
   publishedV2 := false
   approval W A := false
+  approvalEpoch W A := 0
   preparedBase W A := none
+  preparedEpoch W A := 0
   hadApprovalAtActivation W := false
   receipt W C := none
   consumedBase W C := none
@@ -51,7 +58,8 @@ action publish {
 }
 
 action grant (w : work) (a : actor) {
-  require publishedV2
+  require publishedV2 ∧ ¬ approval w a ∧ approvalEpoch w a < 2
+  approvalEpoch w a := approvalEpoch w a + 1
   approval w a := true
 }
 
@@ -62,6 +70,7 @@ action revoke (w : work) (a : actor) {
 action stage (w : work) (a : actor) (expected : Fin 3) {
   require publishedV2 ∧ approval w a ∧ ¬ generationV2 w ∧ head w = expected
   preparedBase w a := some expected
+  preparedEpoch w a := approvalEpoch w a
 }
 
 action commit (w : work) (a : actor) (c : command) (fingerprint : Bool)
@@ -82,6 +91,7 @@ action commit (w : work) (a : actor) (c : command) (fingerprint : Bool)
 action activate (w : work) (a : actor) (c : command) (expected : Fin 3) {
   require publishedV2 ∧ approval w a ∧ ¬ generationV2 w
   require preparedBase w a = some expected ∧ head w = expected ∧ expected < 2
+  require preparedEpoch w a = approvalEpoch w a
   require receipt w c = none
   let next := expected + 1
   require binding w next = none
@@ -89,6 +99,7 @@ action activate (w : work) (a : actor) (c : command) (expected : Fin 3) {
   mandatoryConstraint w next := mandatoryConstraint w expected
   hadApprovalAtActivation w := approval w a
   principal w c := a
+  payload w c := decide (preparedEpoch w a = 2)
   activationReceipt w c := true
   consumedBase w c := some expected
   receipt w c := some next
@@ -114,5 +125,32 @@ safety [migration_preserves_mandatory_constraint] binding W R ≠ none → manda
 #gen_spec
 
 #model_check interpreted { work := Fin 2, actor := Fin 2, command := Fin 2 } {} (maxDepth := 6) (sequential := true)
+
+sat trace [authorized_activation] {
+  publish
+  grant
+  stage
+  activate
+  assert (∃ W, generationV2 W)
+}
+
+unsat trace [revoked_preparation] {
+  publish
+  grant
+  stage
+  revoke
+  assert (∀ W A, ¬ approval W A)
+  activate
+}
+
+unsat trace [regrant_requires_fresh_preparation] {
+  publish
+  grant
+  stage
+  revoke
+  assert (∀ W A, ¬ approval W A)
+  grant
+  activate
+}
 
 end ContextistActivation
