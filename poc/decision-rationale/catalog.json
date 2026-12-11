@@ -1,0 +1,51 @@
+{
+  "work": "catalog",
+  "revision": 5,
+  "issue": "Which scope should the catalog preview use?",
+  "alternatives": [
+    {
+      "id": "full-catalog",
+      "label": "Preview the full catalog",
+      "arguments": [
+        {
+          "id": "full-coverage",
+          "stance": "supports",
+          "claim": "Full coverage would expose more catalog cases to reviewers."
+        },
+        {
+          "id": "full-outside-review",
+          "stance": "opposes",
+          "claim": "The review artifact only covers the sample, leaving the full catalog outside the reviewed scope.",
+          "cites_review": true
+        }
+      ],
+      "outcome": {
+        "status": "rejected",
+        "justified_by": ["full-outside-review"]
+      }
+    },
+    {
+      "id": "reviewed-sample",
+      "label": "Preview the reviewed sample",
+      "arguments": [
+        {
+          "id": "sample-reviewed",
+          "stance": "supports",
+          "claim": "The sample fits the scope covered by the review artifact.",
+          "cites_review": true
+        },
+        {
+          "id": "sample-limited-coverage",
+          "stance": "opposes",
+          "claim": "Reviewers would see fewer catalog cases."
+        }
+      ],
+      "outcome": {
+        "status": "accepted",
+        "justified_by": ["sample-reviewed"],
+        "recorded_decision": "decision-sample",
+        "recorded_proposal": "proposal-sample"
+      }
+    }
+  ]
+}

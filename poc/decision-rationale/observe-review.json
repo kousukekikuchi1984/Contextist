@@ -1,0 +1,12 @@
+{
+  "expected": {"revision": 4, "generation": 1},
+  "command_id": "catalog-rationale-review",
+  "actor": "agent-session-a",
+  "change": {
+    "type": "record_observation",
+    "id": "observation-rationale-review",
+    "text": "The review artifact is available for the catalog preview discussion.",
+    "category": "progress",
+    "evidence": "evidence-review"
+  }
+}
