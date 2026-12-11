@@ -1,6 +1,6 @@
 # ADR 0001 · Ontology foundation for Contextist
 
-**Status** Proposed for the next experiment
+**Status** Rust baseline exercised in a local prototype. Production adoption remains open.
 
 ## Decision under consideration
 
@@ -14,7 +14,7 @@ Forma, the TypeScript DSL, first-class relations, named Datalog, and atomic acti
 
 ### B · Open Ontology at build time, Rust at runtime
 
-Compile Forma offline and lower a small, explicitly versioned subset of the JSON IR to native types, relation declarations, and a restricted query profile. Node and pnpm are build tools. Preserve authoring ergonomics and executable TypeScript fixtures while keeping persistence and concurrency native. Expect work on schema validation at the artifact boundary, normalization, Datalog semantics, error mapping, and cross-runtime test vectors. A small profile is easier to specify in Lean and evolve with a compatibility policy. Upstream additions can be useful when deliberately mapped. The cost is maintaining the mapping and catching upstream drift. No Rust IR reader or equivalent evaluator was tested in this phase.
+Compile Forma offline and lower a small, explicitly versioned subset of the JSON IR to native types, relation declarations, and a restricted query profile. Node and pnpm are build tools. Preserve authoring ergonomics and executable TypeScript fixtures while keeping persistence and concurrency native. Expect work on schema validation at the artifact boundary, normalization, Datalog semantics, error mapping, and cross-runtime test vectors. A small profile is easier to specify in Lean and evolve with a compatibility policy. Upstream additions can be useful when deliberately mapped. The cost is maintaining the mapping and catching upstream drift. The milestone tested a Rust reader for the two pinned releases. It exercised a query-only profile against the same saved data and compared the results with Triplex.
 
 ### C · Open Ontology as a reference, native Rust core
 
@@ -24,8 +24,8 @@ Start with work-scoped typed records and a few explicit joins or parameterized q
 
 Use transactional tables and versioned SQL views as the ontology-facing interface. This is a concrete variant of C and a practical control for B. It trades portable Datalog and author-friendly declarations for familiar operations, efficient indexed reads, and fewer dependencies. Schema and data migration still need to respect per-work version bindings and historical queries. Choose storage after comparing it against those requirements.
 
-## Next milestone and exit criteria
+## Milestone results
 
-Implement one durable Rust work stream with explicit revision/release bindings, two competing writers, a version-bound handoff read, and an atomic migration and activation. Reuse the V1/V2 fixture and expected query outputs as conformance cases. Test stale writes, retries, reopen after process restart, and injected failures at the transaction boundary. In parallel, the build-time hypothesis can be tested in the same milestone by decoding the subset of the pinned JSON IR that covers these fixtures and comparing its behavior with native queries.
+The Rust prototype reopens work from SQLite, rejects stale writers, and activates a migrated snapshot atomically. Tests cover retries, separate process reads, write and activation races, and rollback after an injected SQL failure. The pinned V1 and V2 handoffs matched across the native query plans, the limited IR adapter, and Triplex. The native runtime still ships without Node or Triplex. The experiment does not establish cross-runtime parity for other releases or general Datalog. [Milestone instructions and limits](../durable-rust.md)
 
 Revisit the choice once a second domain tests reuse, the mandatory inclusion policy has a precise contract, and the build-time profile's maintenance cost is measurable. Remaining choices include the persistence schema, the reusable layer boundary, the language for applicability rules, and who may authorize semantic changes. See the [source investigation](../research/open-ontology.md) and [evolution design](../ontology-evolution.md).

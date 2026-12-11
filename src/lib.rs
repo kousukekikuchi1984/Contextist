@@ -1,0 +1,40 @@
+mod ir;
+mod model;
+mod query;
+mod store;
+
+pub use ir::handoff_from_ir;
+pub use model::{Binding, Release, Snapshot};
+pub use query::handoff;
+pub use store::{Change, Head, Request, Store};
+
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum Error {
+    #[error("{0}")]
+    Invalid(String),
+    #[error("work {0} already exists")]
+    AlreadyExists(String),
+    #[error("work {work} has no saved revision {revision:?}")]
+    NotFound { work: String, revision: Option<i64> },
+    #[error("stale write: expected {expected:?}, current {current:?}")]
+    Stale { expected: Head, current: Head },
+    #[error("command ID {0} was already used for a different request")]
+    CommandReuse(String),
+    #[error(transparent)]
+    Sql(#[from] rusqlite::Error),
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+fn require(condition: bool, message: impl FnOnce() -> String) -> Result<()> {
+    if !condition {
+        return Err(Error::Invalid(message()));
+    }
+    Ok(())
+}
