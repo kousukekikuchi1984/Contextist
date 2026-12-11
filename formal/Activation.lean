@@ -36,20 +36,20 @@ relation activationReceipt : work → command → Bool
 #gen_state
 
 after_init {
-  head W := 0
-  generationV2 W := false
-  binding W R := if R = 0 then some false else none
-  mandatoryConstraint W R := decide (R = 0)
+  head WorkIx := 0
+  generationV2 WorkIx := false
+  binding WorkIx RevisionIx := if RevisionIx = 0 then some false else none
+  mandatoryConstraint WorkIx RevisionIx := decide (RevisionIx = 0)
   publishedV2 := false
-  approval W A := false
-  approvalEpoch W A := 0
-  preparedBase W A := none
-  preparedEpoch W A := 0
-  hadApprovalAtActivation W := false
-  receipt W C := none
-  consumedBase W C := none
-  payload W C := false
-  activationReceipt W C := false
+  approval WorkIx ActorIx := false
+  approvalEpoch WorkIx ActorIx := 0
+  preparedBase WorkIx ActorIx := none
+  preparedEpoch WorkIx ActorIx := 0
+  hadApprovalAtActivation WorkIx := false
+  receipt WorkIx CommandIx := none
+  consumedBase WorkIx CommandIx := none
+  payload WorkIx CommandIx := false
+  activationReceipt WorkIx CommandIx := false
 }
 
 action publish {
@@ -115,12 +115,16 @@ action replay (w : work) (a : actor) (c : command) (fingerprint isActivation : B
   require consumedBase w c = some expected ∧ binding w expected = some expectedV2
 }
 
-safety [head_has_matching_release] binding W (head W) = some (generationV2 W)
-safety [anchor_remains_readable] binding W 0 = some false
-safety [receipt_points_to_saved_revision] receipt W C = some R → binding W R ≠ none
-safety [one_commit_per_base] consumedBase W C = some R ∧ consumedBase W D = some R → C = D
-safety [activation_required_live_approval] generationV2 W → publishedV2 ∧ hadApprovalAtActivation W
-safety [migration_preserves_mandatory_constraint] binding W R ≠ none → mandatoryConstraint W R
+safety [head_has_matching_release] ∀ (w : work), binding w (head w) = some (generationV2 w)
+safety [anchor_remains_readable] ∀ (w : work), binding w 0 = some false
+safety [receipt_points_to_saved_revision] ∀ (w : work) (c : command) (r : Fin 3),
+  receipt w c = some r → binding w r ≠ none
+safety [one_commit_per_base] ∀ (w : work) (c d : command) (r : Fin 3),
+  consumedBase w c = some r ∧ consumedBase w d = some r → c = d
+safety [activation_required_live_approval] ∀ (w : work),
+  generationV2 w → publishedV2 ∧ hadApprovalAtActivation w
+safety [migration_preserves_mandatory_constraint] ∀ (w : work) (r : Fin 3),
+  binding w r ≠ none → mandatoryConstraint w r
 
 #gen_spec
 
@@ -131,7 +135,7 @@ sat trace [authorized_activation] {
   grant
   stage
   activate
-  assert (∃ W, generationV2 W)
+  assert (∃ (w : work), generationV2 w)
 }
 
 unsat trace [revoked_preparation] {
@@ -139,7 +143,7 @@ unsat trace [revoked_preparation] {
   grant
   stage
   revoke
-  assert (∀ W A, ¬ approval W A)
+  assert (∀ (w : work) (a : actor), ¬ approval w a)
   activate
 }
 
@@ -148,7 +152,7 @@ unsat trace [regrant_requires_fresh_preparation] {
   grant
   stage
   revoke
-  assert (∀ W A, ¬ approval W A)
+  assert (∀ (w : work) (a : actor), ¬ approval w a)
   grant
   activate
 }
