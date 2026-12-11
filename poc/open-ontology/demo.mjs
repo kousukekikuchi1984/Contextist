@@ -6,7 +6,10 @@ import { releaseBinding, releases } from "./model.mjs";
 import { migrateToV2 } from "./snapshot.mjs";
 
 const { v1, v2 } = releases;
-if (process.argv.includes("--releases")) {
+const mode = process.argv[2];
+if (mode === "--ir-v1" || mode === "--ir-v2") {
+  process.stdout.write(mode === "--ir-v1" ? v1.bytes : v2.bytes);
+} else if (mode === "--releases") {
   console.log(JSON.stringify([releaseBinding(v1), releaseBinding(v2)], null, 2));
 } else {
   const legacy = JSON.parse(await readFile(new URL("fixtures/context-v1.json", import.meta.url), "utf8"));

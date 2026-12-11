@@ -1,0 +1,31 @@
+@prefix ct: <https://example.org/contextist/vocab#> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+ct:DecisionRecordShape a sh:NodeShape ;
+  sh:targetClass ct:DecisionRecord ;
+  sh:property [
+    sh:path prov:wasGeneratedBy ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:class prov:Activity
+  ] ;
+  sh:property [
+    sh:path ct:authorizedBy ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:class prov:Person
+  ] .
+
+ct:DecisionActivityShape a sh:NodeShape ;
+  sh:targetObjectsOf prov:wasGeneratedBy ;
+  sh:property [
+    sh:path prov:used ;
+    sh:minCount 1 ;
+    sh:class prov:Entity
+  ] ;
+  sh:property [
+    sh:path prov:wasAssociatedWith ;
+    sh:minCount 1 ;
+    sh:class prov:SoftwareAgent
+  ] .

@@ -28,6 +28,12 @@ The retrieval guarantee is conditional on complete facts and a correct applicabi
 
 A budgeted reader should enumerate mandatory records and measure their projected size before selecting supplemental records. Use a versioned projection that preserves IDs, actionable conditions, provenance, and other operation-required fields. If mandatory material still exceeds the budget, emit a typed budget error with the required size and continuation references tied to the same revision. A caller can increase capacity or consume all pages before acting. Report any supplemental truncation separately.
 
+## Reuse and exchange
+
+Reuse standardized vocabulary at a defined boundary. The first profile projects provenance with PROV-O. A decision-making activity uses evidence, is associated with the operating agent, and generates a decision record. A separately authorized actor can approve that record. These claims have different meanings and map to separate fields. IBIS issues, positions and arguments, and Kuaba's richer design rationale model are candidates for a rationale profile once there are examples of alternatives and rejections.
+
+Authoritative work revisions and decision policies stay in the version-bound native store. A read-only RDF projection carries the source work, revision, release, and mapping version. Optional SHACL validation applies to the exchange graph. If a use case needs OWL inference, publish the entailment regime and pin the ontology closure for that projection. Any imported assertions require explicit reconciliation before becoming operational facts. [Reuse assessment and mapping matrix](research/ontology-reuse.md)
+
 ## PoC boundary
 
 The fixture contains two work IDs in one local dataset. The loader checks typed endpoints and work ownership. Retrieval binds named Datalog rules to a specific work key. This exercises logical scoping and deterministic inclusion on a snapshot in one process. Authentication, a scope ACL, concurrent writes, durable checkpoints, remote artifact lookup, and token accounting are design work. The operation uses no conversation, model API, vector store, or external runtime.

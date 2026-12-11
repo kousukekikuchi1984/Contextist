@@ -13,7 +13,7 @@
 An agent can record a candidate against the exact release that exposed a gap and an affected work revision. It can attach evidence and propose changes. The candidate is an operational record with its own stable identity and lifecycle.
 
 - **Gap and evidence** identifies the workflow, the failed or ambiguous operation, and supporting records with their revision bindings.
-- **Reuse review and delta** lists existing terms or relations considered, reasons they fall short, and the proposed definitions, examples, and counterexamples.
+- **Reuse review and delta** lists local concepts and external standards searched. Record the precise identifiers, source/version, licensing notices, which options were adopted, mapped, extended, or rejected, and why. Record mapping direction and loss, proposed definitions, examples, and counterexamples.
 - **Impact and compatibility** identifies affected entities, relations, named queries, retrieval guarantees, and existing instances. Record findings for the four compatibility dimensions below, including unknowns.
 - **Migration and authorization** names source and target digests, transformations and preconditions, backfill or quarantine rules, recovery plan, and the roles required to approve and activate the result.
 - **Expected benefit** describes the operational result to compare, such as a query that can distinguish supported delivery risks from general observations.
@@ -22,11 +22,21 @@ Search the active catalog and pending proposals before introducing new terms. Pr
 
 ## Lifecycle and concurrency
 
-1. **Propose** a candidate against base digests. Concurrent proposals may share a base.
-2. **Validate** syntax, resolved imports, structural diffs, named query regressions, and migration against representative snapshots. Attach tooling and fixture versions.
-3. **Authorize** the specific candidate digest and migration plan using delegated roles. A rebased candidate needs fresh validation and approval where those inputs changed.
-4. **Publish** immutable bytes, a release ID and content digest, resolved dependencies, compiler/evaluator versions, and query contract. A Git merge can supply review evidence while publication and deployment authorization retain separate records.
-5. **Activate** for an explicit scope and work. Verify authorization for that target and compare the expected activation token and context head before making the replacement visible.
+1. **Detect the gap** in a specific operation. Keep the triggering work and revision, a concrete failure, and supporting evidence.
+2. **Search local terms** in the active catalog and pending proposals for a definition or relationship that already serves the operation.
+3. **Search external vocabularies** for relevant published terms and implementations. Start from the candidate sources in the [reuse investigation](research/ontology-reuse.md).
+4. **Evaluate reuse, mapping, or extension** with representative facts and a non-example. Document direction, any loss, licenses, dependencies, and maintenance cost.
+5. **Propose a new concept only where justified.** Record rejected alternatives and the reasons a local extension or term is needed. Concurrent proposals may share a base.
+6. **Validate compatibility** across syntax, resolved imports, structural diffs, named query results, and migrations. Attach tooling and fixture versions.
+7. **Authorize** the specific candidate digest and migration plan using delegated roles. A rebase needs fresh validation and approval where those inputs changed.
+8. **Publish** immutable bytes, a release ID and content digest, dependency and mapping versions, evaluator versions, and the query contract. Git merge can supply review evidence. Publication and deployment authorization retain their own records.
+9. **Activate** for an explicit scope and work. Verify authorization and compare the expected activation token and context head before switching.
+
+### External dependency upgrades
+
+For each reused artifact retain the canonical ontology IRI, version IRI or immutable source revision, artifact format, SHA-256, source and notices, and selected term IRIs. Pin the mapping and validation profile with the release. A full import also locks the resolved transitive closure and entailment regime. A pure vocabulary reference records the authoritative dated specification and the verified term, without loading the artifact. Resolve locked artifacts locally and preserve older bindings to reproduce historical projections.
+
+Upgrade by proposing an explicit dependency diff. Review deprecated or redefined terms, added inference, import changes, cardinality and shape changes, and licensing changes. Rerun representative query and negative validation cases in the old and candidate profiles. Preserve the old dependency set for old revisions. Authorize and activate the changed release through the same process as a local ontology change.
 
 A context revision binds its release ID and digest. An activation record has its own monotonic generation, even if a recovery plan points to an older release. The initial design proposes activation per work, with a scope policy defining eligible releases. This keeps one work's activation atomic while allowing a scope to roll out gradually. An environment-wide instantaneous cutover would require a different transaction boundary.
 
