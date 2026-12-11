@@ -1,0 +1,18 @@
+@prefix ct: <https://example.org/contextist/vocab#> .
+@prefix ex: <https://example.org/contextist/> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+ct:DecisionRecord a owl:Class ;
+  rdfs:subClassOf prov:Entity .
+
+ex:planner a prov:SoftwareAgent .
+ex:operator a prov:Person .
+ex:review a prov:Entity .
+ex:evaluation a prov:Activity ;
+  prov:wasAssociatedWith ex:planner ;
+  prov:used ex:review .
+ex:decision a ct:DecisionRecord ;
+  prov:wasGeneratedBy ex:evaluation ;
+  ct:authorizedBy ex:operator .

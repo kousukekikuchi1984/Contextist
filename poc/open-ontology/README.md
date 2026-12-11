@@ -21,3 +21,5 @@ Use any writable checkout path in place of `/tmp/contextist-open-ontology`. The 
 - Tests compare mandatory handoff results and existing supplemental queries across the migration. They also exercise malformed declarations and facts, write validation and command deduplication, and a syntactically valid query edit that would return resolved questions during handoff.
 
 The release digest is over the exact UTF-8 JSON IR produced by the pinned compiler, with no trailing newline. The `releases` command prints the identifiers. The fixture and migration carry those bindings explicitly. The local host serves one snapshot per load. The file round-trip verifies data transformation and reload. Production durability, write concurrency, authorization, and atomic activation remain unverified. See the [technical investigation](../../docs/research/open-ontology.md) for the tested upstream boundaries.
+
+The [PROV-O alignment experiment](../ontology-reuse/README.md) compares a provenance query with an RDF projection and exercises SHACL and OWL-RL separately.
