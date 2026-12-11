@@ -5,14 +5,18 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::query::{Clause, Plan, render};
-use crate::{Error, Result, Snapshot, require};
+use crate::{Binding, Error, Result, Snapshot, require};
+
+#[derive(Deserialize)]
+struct ArtifactHeader {
+    kind: String,
+    name: String,
+    version: String,
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Ontology {
-    kind: String,
-    name: String,
-    version: String,
     query_types: Vec<NamedQuery>,
 }
 
@@ -99,17 +103,25 @@ fn lower(query: Query) -> Result<Plan> {
     })
 }
 
+pub(crate) fn verify_artifact(binding: &Binding, bytes: &[u8]) -> Result<()> {
+    let digest = format!("sha256:{:x}", Sha256::digest(bytes));
+    require(binding.digest == digest, || {
+        "IR bytes do not match the release digest".into()
+    })?;
+    let header: ArtifactHeader = serde_json::from_slice(bytes)?;
+    require(
+        header.kind == "ontology"
+            && header.name == "contextist"
+            && !header.version.is_empty()
+            && format!("{}@{}", header.name, header.version) == binding.id,
+        || "IR version does not match the release ID".into(),
+    )
+}
+
 /// Experimental query-only adapter for the two pinned Open Ontology releases.
 pub fn handoff_from_ir(snapshot: &Snapshot, work: &str, bytes: &[u8]) -> Result<Value> {
-    let digest = format!("sha256:{:x}", Sha256::digest(bytes));
-    require(snapshot.release.digest == digest, || {
-        "IR bytes do not match the revision's release digest".into()
-    })?;
+    verify_artifact(&snapshot.release, bytes)?;
     let ir: Ontology = serde_json::from_slice(bytes)?;
-    require(
-        ir.kind == "ontology" && format!("{}@{}", ir.name, ir.version) == snapshot.release.id,
-        || "IR version does not match the revision's release ID".into(),
-    )?;
     let mut plans = BTreeMap::new();
     for declaration in ir.query_types {
         require(declaration.kind == "query-type", || {

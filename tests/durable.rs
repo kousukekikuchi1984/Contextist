@@ -1,15 +1,21 @@
 use std::{fs, path::Path, process::Command, sync::Barrier, thread};
 
 use contextist::{
-    Change, Error, Head, Release, Request, Snapshot, Store, handoff, handoff_from_ir,
+    Binding, Change, Error, Head, Release, Request, Snapshot, Store, handoff, handoff_from_ir,
 };
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use tempfile::{TempDir, tempdir};
 
 const FIXTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/poc/open-ontology/fixtures/context-v1.json"
 );
+const V2_IR_PATH: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/poc/open-ontology/fixtures/contextist-v2.ir.json"
+);
+const V2_IR: &[u8] = include_bytes!("../poc/open-ontology/fixtures/contextist-v2.ir.json");
 const V1: Head = Head {
     revision: 4,
     generation: 1,
@@ -44,12 +50,18 @@ fn observation(id: &str, expected: Head) -> Request {
     }
 }
 
-fn activation(expected: Head) -> Request {
+fn approve(store: &mut Store, work: &str, principal: &str) -> i64 {
+    let target = Release::V2.binding();
+    store.publish(&target, V2_IR).unwrap();
+    store.approve_activation(work, principal, &target).unwrap()
+}
+
+fn activation(expected: Head, preparation: i64) -> Request {
     Request {
         expected,
         command_id: "activate-v2".into(),
         actor: "operator".into(),
-        change: Change::ActivateV2,
+        change: Change::Activate { preparation },
     }
 }
 
@@ -77,7 +89,6 @@ fn separate_processes_reopen_v1_and_v2_and_reproduce_the_old_handoff() {
     let dir = tempdir().unwrap();
     let db = dir.path().join("context.db");
     let request = dir.path().join("activate.json");
-    fs::write(&request, serde_json::to_vec(&activation(V1)).unwrap()).unwrap();
 
     let before = cli(&db, &["import", "catalog", FIXTURE]);
     assert_eq!(before, json!(V1));
@@ -96,7 +107,37 @@ fn separate_processes_reopen_v1_and_v2_and_reproduce_the_old_handoff() {
     assert_eq!(mandatory["questions"][0]["?question"], "question-owner");
     assert_eq!(mandatory["evidence"][0]["?evidence"], "evidence-review");
 
-    let activated = cli(&db, &["commit", "catalog", request.to_str().unwrap()]);
+    let target = Release::V2.binding();
+    cli(&db, &["publish", &target.id, &target.digest, V2_IR_PATH]);
+    let approval = cli(
+        &db,
+        &["approve", "catalog", "operator", &target.id, &target.digest],
+    );
+    let preparation = cli(
+        &db,
+        &[
+            "prepare",
+            "catalog",
+            "operator",
+            &approval.to_string(),
+            "4",
+            "1",
+        ],
+    );
+    fs::write(
+        &request,
+        serde_json::to_vec(&activation(V1, preparation.as_i64().unwrap())).unwrap(),
+    )
+    .unwrap();
+    let activated = cli(
+        &db,
+        &[
+            "commit-as",
+            "catalog",
+            "operator",
+            request.to_str().unwrap(),
+        ],
+    );
     assert_eq!(activated, json!(V2));
     let after = cli(&db, &["handoff", "catalog"]);
     assert_eq!(after["handoff"]["mandatory"], *mandatory);
@@ -153,7 +194,11 @@ fn competing_writers_cannot_both_commit_the_same_head() {
 
 #[test]
 fn write_and_activation_race_on_the_same_head() {
-    let (dir, _) = seeded();
+    let (dir, mut store) = seeded();
+    let approval = approve(&mut store, "catalog", "operator");
+    let preparation = store
+        .prepare_activation("catalog", "operator", approval, V1)
+        .unwrap();
     let path = dir.path().join("context.db");
     let barrier = Barrier::new(2);
     let (written, activated) = thread::scope(|scope| {
@@ -165,7 +210,7 @@ fn write_and_activation_race_on_the_same_head() {
         let activate = scope.spawn(|| {
             let mut store = Store::open(&path).unwrap();
             barrier.wait();
-            store.commit("catalog", &activation(V1))
+            store.commit_as("catalog", "operator", &activation(V1, preparation))
         });
         (write.join().unwrap(), activate.join().unwrap())
     });
@@ -180,7 +225,12 @@ fn write_and_activation_race_on_the_same_head() {
                     generation: 1
                 }
             );
-            let migrated = store.commit("catalog", &activation(current)).unwrap();
+            let fresh = store
+                .prepare_activation("catalog", "operator", approval, current)
+                .unwrap();
+            let migrated = store
+                .commit_as("catalog", "operator", &activation(current, fresh))
+                .unwrap();
             assert_eq!(
                 migrated,
                 Head {
@@ -218,15 +268,25 @@ fn write_and_activation_race_on_the_same_head() {
 #[test]
 fn retries_return_the_original_receipt_and_reject_reused_keys() {
     let (_dir, mut store) = seeded();
-    let activate = activation(V1);
-    assert_eq!(store.commit("catalog", &activate).unwrap(), V2);
+    let approval = approve(&mut store, "catalog", "operator");
+    let preparation = store
+        .prepare_activation("catalog", "operator", approval, V1)
+        .unwrap();
+    let activate = activation(V1, preparation);
+    assert_eq!(
+        store.commit_as("catalog", "operator", &activate).unwrap(),
+        V2
+    );
     let update = observation("observation-after", V2);
     let next = Head {
         revision: 6,
         generation: 2,
     };
     assert_eq!(store.commit("catalog", &update).unwrap(), next);
-    assert_eq!(store.commit("catalog", &activate).unwrap(), V2);
+    assert_eq!(
+        store.commit_as("catalog", "operator", &activate).unwrap(),
+        V2
+    );
     assert_eq!(store.commit("catalog", &update).unwrap(), next);
     let mut different = update;
     different.actor = "different-planner".into();
@@ -258,8 +318,14 @@ fn failed_receipt_insert_rolls_back_the_revision_and_activation() {
          BEGIN SELECT RAISE(ABORT, 'injected receipt failure'); END;",
         )
         .unwrap();
-    let request = activation(V1);
-    let error = store.commit("catalog", &request).unwrap_err();
+    let approval = approve(&mut store, "catalog", "operator");
+    let preparation = store
+        .prepare_activation("catalog", "operator", approval, V1)
+        .unwrap();
+    let request = activation(V1, preparation);
+    let error = store
+        .commit_as("catalog", "operator", &request)
+        .unwrap_err();
     assert!(error.to_string().contains("injected receipt failure"));
     drop(store);
 
@@ -274,7 +340,10 @@ fn failed_receipt_insert_rolls_back_the_revision_and_activation() {
         json!(Release::V1.binding())
     );
     injector.execute_batch("DROP TRIGGER fail_receipt").unwrap();
-    assert_eq!(store.commit("catalog", &request).unwrap(), V2);
+    assert_eq!(
+        store.commit_as("catalog", "operator", &request).unwrap(),
+        V2
+    );
 }
 
 #[test]
@@ -306,9 +375,10 @@ fn scope_and_failed_migration_leave_other_work_and_history_intact() {
         evidence: None,
     };
     let inserted = store.commit("catalog", &risky).unwrap();
+    let approval = approve(&mut store, "catalog", "operator");
     assert!(
         store
-            .commit("catalog", &activation(inserted))
+            .prepare_activation("catalog", "operator", approval, inserted)
             .unwrap_err()
             .to_string()
             .contains("undocumented")
@@ -340,4 +410,193 @@ fn rejects_substituted_release_digests_and_ir_bytes() {
             .to_string()
             .contains("digest")
     );
+}
+
+#[test]
+fn registry_rejects_unpublished_or_rebound_releases() {
+    let (dir, mut store) = seeded();
+    let release = Release::V2.binding();
+    assert!(matches!(
+        store.approve_activation("catalog", "operator", &release),
+        Err(Error::Unpublished(_))
+    ));
+    assert!(store.publish(&release, b"{}").is_err());
+    let changed = [V2_IR, b"\n"].concat();
+    let rebound = Binding {
+        id: release.id.clone(),
+        digest: format!("sha256:{:x}", Sha256::digest(&changed)),
+    };
+    assert!(matches!(
+        store.publish(&rebound, &changed),
+        Err(Error::Invalid(_))
+    ));
+    store.publish(&release, V2_IR).unwrap();
+    store.publish(&release, V2_IR).unwrap();
+
+    assert!(matches!(
+        store.publish(&rebound, &changed),
+        Err(Error::ReleaseConflict(_))
+    ));
+    assert!(matches!(
+        store.approve_activation("catalog", "operator", &rebound),
+        Err(Error::Unpublished(_))
+    ));
+    let inspect = rusqlite::Connection::open(dir.path().join("context.db")).unwrap();
+    let artifact: Vec<u8> = inspect
+        .query_row("SELECT artifact FROM ontology_releases", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(artifact, V2_IR);
+    assert!(
+        inspect
+            .execute("DELETE FROM ontology_releases", [])
+            .is_err()
+    );
+}
+
+#[test]
+fn revocation_and_scope_checks_match_the_activation_trace() {
+    let (_dir, mut store) = seeded();
+    store.import("billing", fixture()).unwrap();
+    let approval = approve(&mut store, "catalog", "operator");
+    assert!(matches!(
+        store.prepare_activation("billing", "operator", approval, V1),
+        Err(Error::Unauthorized(_))
+    ));
+    assert!(matches!(
+        store.prepare_activation("catalog", "other", approval, V1),
+        Err(Error::Unauthorized(_))
+    ));
+    let staged = store
+        .prepare_activation("catalog", "operator", approval, V1)
+        .unwrap();
+    assert_eq!(
+        store
+            .prepare_activation("catalog", "operator", approval, V1)
+            .unwrap(),
+        staged
+    );
+    let stale_approval = activation(V1, staged);
+
+    assert!(matches!(
+        store.commit_as("billing", "operator", &stale_approval),
+        Err(Error::Unauthorized(_))
+    ));
+    assert!(matches!(
+        store.commit_as("catalog", "other", &stale_approval),
+        Err(Error::Unauthorized(_))
+    ));
+    let another_principal = Request {
+        actor: "other".into(),
+        ..activation(V1, staged)
+    };
+    assert!(matches!(
+        store.commit_as("catalog", "other", &another_principal),
+        Err(Error::Unauthorized(_))
+    ));
+    assert!(matches!(
+        store.commit("catalog", &stale_approval),
+        Err(Error::Unauthorized(_))
+    ));
+    store.revoke_activation(approval).unwrap();
+    assert!(matches!(
+        store.commit_as("catalog", "operator", &stale_approval),
+        Err(Error::Unauthorized(_))
+    ));
+    let renewed = approve(&mut store, "catalog", "operator");
+    assert_ne!(approval, renewed);
+    assert!(matches!(
+        store.commit_as("catalog", "operator", &stale_approval),
+        Err(Error::Unauthorized(_))
+    ));
+    assert_eq!(store.read("catalog", None).unwrap().0, V1);
+    assert_eq!(store.read("billing", None).unwrap().0, V1);
+    assert!(matches!(
+        store.read("catalog", Some(5)),
+        Err(Error::NotFound { .. })
+    ));
+
+    let fresh = store
+        .prepare_activation("catalog", "operator", renewed, V1)
+        .unwrap();
+    let request = activation(V1, fresh);
+    assert_eq!(
+        store.commit_as("catalog", "operator", &request).unwrap(),
+        V2
+    );
+    store.revoke_activation(renewed).unwrap();
+    assert_eq!(
+        store.commit_as("catalog", "operator", &request).unwrap(),
+        V2
+    );
+    assert!(matches!(
+        store.commit_as("catalog", "other", &request),
+        Err(Error::Unauthorized(_))
+    ));
+    assert!(matches!(
+        store.read("catalog", Some(6)),
+        Err(Error::NotFound { .. })
+    ));
+}
+
+#[test]
+fn handing_a_stale_preparation_a_fresh_request_token_does_not_rebase_it() {
+    let (_dir, mut store) = seeded();
+    let approval = approve(&mut store, "catalog", "operator");
+    let staged = store
+        .prepare_activation("catalog", "operator", approval, V1)
+        .unwrap();
+    let current = store
+        .commit("catalog", &observation("observation-later", V1))
+        .unwrap();
+    let request = activation(current, staged);
+    assert!(matches!(store.commit_as("catalog", "operator", &request),
+        Err(Error::Stale { expected: V1, current: actual }) if actual == current));
+    assert_eq!(store.read("catalog", None).unwrap().0, current);
+    assert!(matches!(
+        store.read("catalog", Some(6)),
+        Err(Error::NotFound { .. })
+    ));
+}
+
+#[test]
+fn two_preparations_compete_for_one_head() {
+    let (dir, mut store) = seeded();
+    let operator = approve(&mut store, "catalog", "operator");
+    let steward = approve(&mut store, "catalog", "steward");
+    let first = store
+        .prepare_activation("catalog", "operator", operator, V1)
+        .unwrap();
+    let second = store
+        .prepare_activation("catalog", "steward", steward, V1)
+        .unwrap();
+    let path = dir.path().join("context.db");
+    let barrier = Barrier::new(2);
+    let (a, b) = thread::scope(|scope| {
+        let a = scope.spawn(|| {
+            let mut gate = Store::open(&path).unwrap();
+            barrier.wait();
+            gate.commit_as("catalog", "operator", &activation(V1, first))
+        });
+        let b = scope.spawn(|| {
+            let mut gate = Store::open(&path).unwrap();
+            let mut request = activation(V1, second);
+            request.command_id = "second-activation".into();
+            request.actor = "steward".into();
+            barrier.wait();
+            gate.commit_as("catalog", "steward", &request)
+        });
+        (a.join().unwrap(), b.join().unwrap())
+    });
+    assert!(matches!(
+        (a, b),
+        (Ok(V2), Err(Error::Stale { current: V2, .. }))
+            | (Err(Error::Stale { current: V2, .. }), Ok(V2))
+    ));
+    assert_eq!(store.read("catalog", None).unwrap().0, V2);
+    assert!(matches!(
+        store.read("catalog", Some(6)),
+        Err(Error::NotFound { .. })
+    ));
 }

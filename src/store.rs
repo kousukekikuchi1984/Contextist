@@ -3,6 +3,7 @@ use std::{path::Path, time::Duration};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 
+use crate::governance::{GOVERNANCE_SCHEMA, authorized_snapshot};
 use crate::{Error, Release, Result, Snapshot, require};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -30,11 +31,15 @@ pub enum Change {
         category: String,
         evidence: Option<String>,
     },
+    /// Retained for exact replay of receipts written by database version 1.
     ActivateV2,
+    Activate {
+        preparation: i64,
+    },
 }
 
 pub struct Store {
-    connection: Connection,
+    pub(crate) connection: Connection,
 }
 
 const SCHEMA: &str = "
@@ -69,14 +74,18 @@ impl Store {
         let version = |connection: &Connection| -> rusqlite::Result<i64> {
             connection.query_row("PRAGMA user_version", [], |row| row.get(0))
         };
-        if version(&connection)? == 0 {
+        if version(&connection)? < 2 {
             let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            if version(&tx)? == 0 {
+            let current = version(&tx)?;
+            if current == 0 {
                 tx.execute_batch(SCHEMA)?;
+            }
+            if current < 2 {
+                tx.execute_batch(GOVERNANCE_SCHEMA)?;
             }
             tx.commit()?;
         }
-        require(version(&connection)? == 1, || {
+        require(version(&connection)? == 2, || {
             "unsupported Contextist database version".into()
         })?;
         Ok(Self { connection })
@@ -111,10 +120,23 @@ impl Store {
     }
 
     pub fn commit(&mut self, work: &str, request: &Request) -> Result<Head> {
+        if !matches!(request.change, Change::RecordObservation { .. }) {
+            return Err(Error::Unauthorized("use commit_as for activation"));
+        }
+        self.commit_as(work, &request.actor, request)
+    }
+
+    /// The caller supplies the principal established at its trust boundary.
+    pub fn commit_as(&mut self, work: &str, principal: &str, request: &Request) -> Result<Head> {
         require(
             !request.command_id.trim().is_empty() && !request.actor.trim().is_empty(),
             || "actor and command ID are required".into(),
         )?;
+        if principal != request.actor {
+            return Err(Error::Unauthorized(
+                "request actor does not match the caller",
+            ));
+        }
         let request_json = serde_json::to_string(request)?;
         let tx = self
             .connection
@@ -150,8 +172,14 @@ impl Store {
                 current,
             });
         }
-        match &request.change {
-            Change::ActivateV2 => snapshot.migrate()?,
+        let head = match &request.change {
+            Change::ActivateV2 => {
+                return Err(Error::Unauthorized("a staged migration is required"));
+            }
+            Change::Activate { preparation } => {
+                snapshot = authorized_snapshot(&tx, work, principal, *preparation, current)?;
+                successor(current, true)?
+            }
             Change::RecordObservation {
                 id,
                 text,
@@ -159,21 +187,8 @@ impl Store {
                 evidence,
             } => {
                 snapshot.add_observation(work, id, text, category, evidence.as_deref());
+                successor(current, false)?
             }
-        }
-        let head = Head {
-            revision: current
-                .revision
-                .checked_add(1)
-                .ok_or_else(|| Error::Invalid("revision exhausted".into()))?,
-            generation: if matches!(request.change, Change::ActivateV2) {
-                current
-                    .generation
-                    .checked_add(1)
-                    .ok_or_else(|| Error::Invalid("activation generation exhausted".into()))?
-            } else {
-                current.generation
-            },
         };
         snapshot.parent = current.revision;
         snapshot.revision = head.revision;
@@ -190,6 +205,19 @@ impl Store {
         tx.commit()?;
         Ok(head)
     }
+}
+
+pub(crate) fn successor(current: Head, activation: bool) -> Result<Head> {
+    Ok(Head {
+        revision: current
+            .revision
+            .checked_add(1)
+            .ok_or_else(|| Error::Invalid("revision exhausted".into()))?,
+        generation: current
+            .generation
+            .checked_add(i64::from(activation))
+            .ok_or_else(|| Error::Invalid("activation generation exhausted".into()))?,
+    })
 }
 
 fn insert_revision(
@@ -248,7 +276,7 @@ fn read(
     .transpose()
 }
 
-fn required_read(
+pub(crate) fn required_read(
     connection: &Connection,
     work: &str,
     revision: Option<i64>,
@@ -257,4 +285,74 @@ fn required_read(
         work: work.to_owned(),
         revision,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn upgrades_version_one_and_preserves_the_old_activation_receipt() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("legacy.db");
+        let old = Connection::open(&path).unwrap();
+        old.execute_batch(SCHEMA).unwrap();
+        let source: Snapshot = serde_json::from_str(include_str!(
+            "../poc/open-ontology/fixtures/context-v1.json"
+        ))
+        .unwrap();
+        let mut snapshot = source.select("catalog").unwrap();
+        let before = Head {
+            revision: snapshot.revision,
+            generation: 1,
+        };
+        insert_revision(&old, "catalog", before, &snapshot).unwrap();
+        let after = successor(before, true).unwrap();
+        snapshot.migrate().unwrap();
+        snapshot.revision = after.revision;
+        snapshot.parent = before.revision;
+        insert_revision(&old, "catalog", after, &snapshot).unwrap();
+        old.execute(
+            "INSERT INTO work_heads VALUES ('catalog', ?1)",
+            [after.revision],
+        )
+        .unwrap();
+        let mut request = Request {
+            expected: before,
+            command_id: "activate-legacy".into(),
+            actor: "operator".into(),
+            change: Change::ActivateV2,
+        };
+        old.execute(
+            "INSERT INTO receipts VALUES ('catalog', ?1, ?2, ?3)",
+            params![
+                request.command_id,
+                serde_json::to_string(&request).unwrap(),
+                after.revision
+            ],
+        )
+        .unwrap();
+        drop(old);
+
+        let mut store = Store::open(&path).unwrap();
+        assert_eq!(store.read("catalog", None).unwrap().0, after);
+        assert_eq!(
+            store
+                .read("catalog", Some(before.revision))
+                .unwrap()
+                .1
+                .release,
+            Release::V1.binding()
+        );
+        assert_eq!(
+            store.commit_as("catalog", "operator", &request).unwrap(),
+            after
+        );
+        request.expected = after;
+        request.command_id = "new-legacy-request".into();
+        assert!(matches!(
+            store.commit_as("catalog", "operator", &request),
+            Err(Error::Unauthorized(_))
+        ));
+    }
 }
