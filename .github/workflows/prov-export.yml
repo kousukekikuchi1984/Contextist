@@ -1,0 +1,32 @@
+name: Verify PROV-O export
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/prov-export.yml'
+      - 'Cargo.*'
+      - 'src/**'
+      - 'tests/**'
+      - 'poc/open-ontology/fixtures/**'
+
+permissions:
+  contents: read
+
+jobs:
+  prov-export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build and test Contextist
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal
+          cargo +1.90.0 test --locked
+          cargo +1.90.0 build --locked
+      - name: Parse and query the JSON-LD output
+        run: |
+          python3 -m venv "$RUNNER_TEMP/prov-rdf"
+          "$RUNNER_TEMP/prov-rdf/bin/python" -m pip install -r tests/prov-export-requirements.txt
+          "$RUNNER_TEMP/prov-rdf/bin/python" tests/prov_export.py target/debug/contextist

@@ -71,6 +71,8 @@ The publication registry retains exact artifact bytes and refuses to rebind a re
 
 The local CLI and SQLite file are trusted. A service integrating the library must supply the authenticated principal to `commit_as` and restrict publication, approval, revocation, and receipt reads to authorized callers. Multi-work activation, power-loss testing, and production retention policies are future work. [Lean + Veil model and checks](../formal/README.md)
 
+Use the [PROV-O export](prov-o-export.md) to exchange the recorded provenance for a saved observation commit as JSON-LD.
+
 ## Forma IR experiment
 
 Set up the pinned upstream checkout as described in the [Open Ontology PoC](../poc/open-ontology/README.md), then run:

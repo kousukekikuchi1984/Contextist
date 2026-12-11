@@ -1,6 +1,8 @@
 use std::{env, fs, process::ExitCode};
 
-use contextist::{Binding, Error, Head, Result, Store, handoff, handoff_from_ir};
+use contextist::{
+    Binding, Error, Head, Result, Store, export_provenance, handoff, handoff_from_ir,
+};
 use serde_json::json;
 
 fn run() -> Result<()> {
@@ -19,6 +21,9 @@ fn run() -> Result<()> {
             let store = Store::open(database)?;
             let (head, snapshot) = store.read(work, revision(args.get(3).map(String::as_str))?)?;
             json!({ "generation": head.generation, "handoff": handoff(&snapshot, work)? })
+        }
+        ["export-prov", database, work, saved_revision, dataset] => {
+            export_provenance(database, work, number(saved_revision, "revision")?, dataset)?
         }
         ["commit", database, work, request] => {
             let mut store = Store::open(database)?;
@@ -82,6 +87,7 @@ fn run() -> Result<()> {
             return Err(Error::Invalid(
                 "Usage: contextist COMMAND DB ...\n\
              import DB WORK FIXTURE | handoff DB WORK [REVISION]\n\
+             export-prov DB WORK REVISION DATASET\n\
              commit DB WORK REQUEST | commit-as DB WORK PRINCIPAL REQUEST\n\
              publish DB RELEASE DIGEST IR | approve DB WORK PRINCIPAL RELEASE DIGEST\n\
              revoke DB APPROVAL | prepare DB WORK PRINCIPAL APPROVAL REVISION GENERATION\n\
