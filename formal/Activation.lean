@@ -37,21 +37,21 @@ relation activationReceipt : work → command → Bool
 #gen_state
 
 after_init {
-  head WorkIx := 0
-  generationV2 WorkIx := false
-  binding WorkIx RevisionIx := if RevisionIx = 0 then some false else none
-  mandatoryConstraint WorkIx RevisionIx := decide (RevisionIx = 0)
+  head WORKIDX := 0
+  generationV2 WORKIDX := false
+  binding WORKIDX REVIDX := if REVIDX = 0 then some false else none
+  mandatoryConstraint WORKIDX REVIDX := decide (REVIDX = 0)
   publishedV2 := false
-  approval WorkIx ActorIx := false
-  approvalEpoch WorkIx ActorIx := 0
-  preparedBase WorkIx ActorIx := none
-  preparedEpoch WorkIx ActorIx := 0
-  hadApprovalAtActivation WorkIx := false
-  usedCurrentPreparation WorkIx := false
-  receipt WorkIx CommandIx := none
-  consumedBase WorkIx CommandIx := none
-  payload WorkIx CommandIx := false
-  activationReceipt WorkIx CommandIx := false
+  approval WORKIDX ACTORIDX := false
+  approvalEpoch WORKIDX ACTORIDX := 0
+  preparedBase WORKIDX ACTORIDX := none
+  preparedEpoch WORKIDX ACTORIDX := 0
+  hadApprovalAtActivation WORKIDX := false
+  usedCurrentPreparation WORKIDX := false
+  receipt WORKIDX CMDIDX := none
+  consumedBase WORKIDX CMDIDX := none
+  payload WORKIDX CMDIDX := false
+  activationReceipt WORKIDX CMDIDX := false
 }
 
 action publish {
