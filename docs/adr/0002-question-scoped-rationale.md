@@ -32,4 +32,6 @@ python3 -m venv "$billing_test_env"
 
 ## Scope of adoption
 
-The PoC uses an in-memory rationale history with its own revision counter and anchors it to one saved Rust work revision. The test supplies trusted fixture grants and serializes one accepted update for replay. The evidence source is a real Rust export from a disposable SQLite fixture database. The scope includes deterministic serialization, query semantics, and sequential policy checks. Durable writes, concurrent updates, revocation, and authentication require separate implementation and verification before promoting the outcome vocabulary to the native schema.
+The billing PoC uses an in-memory rationale history with its own revision counter and anchors it to one saved Rust work revision. The test supplies trusted fixture grants and serializes one accepted update for replay. Its evidence comes from a real Rust export from a disposable SQLite fixture database. The PoC covers deterministic serialization, query semantics, and sequential policy checks.
+
+The native milestone implements and tests durable outcome versions, issue-scoped grants and revocation, stale-head rejection, competing writes, and rollback with the same billing case. A trusted control plane still supplies the principal and manages grants. [Native rationale contract and verification](../native-rationale.md)

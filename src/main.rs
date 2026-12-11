@@ -1,7 +1,8 @@
 use std::{env, fs, process::ExitCode};
 
 use contextist::{
-    Binding, Error, Head, Result, Store, export_provenance, handoff, handoff_from_ir,
+    Binding, Error, Head, Result, Store, export_provenance, export_rationale, handoff,
+    handoff_from_ir,
 };
 use serde_json::json;
 
@@ -24,6 +25,9 @@ fn run() -> Result<()> {
         }
         ["export-prov", database, work, saved_revision, dataset] => {
             export_provenance(database, work, number(saved_revision, "revision")?, dataset)?
+        }
+        ["export-rationale", database, work, saved_revision, dataset] => {
+            export_rationale(database, work, number(saved_revision, "revision")?, dataset)?
         }
         ["commit", database, work, request] => {
             let mut store = Store::open(database)?;
@@ -50,6 +54,31 @@ fn run() -> Result<()> {
         }
         ["revoke", database, approval] => {
             Store::open(database)?.revoke_activation(number(approval, "approval")?)?;
+            json!(null)
+        }
+        [
+            "register-rationale-reason",
+            database,
+            work,
+            issue,
+            position,
+            reason,
+            explanation,
+        ] => {
+            Store::open(database)?.register_rationale_reason(
+                work,
+                issue,
+                position,
+                reason,
+                explanation,
+            )?;
+            json!(null)
+        }
+        ["grant-rationale", database, work, issue, principal] => {
+            json!(Store::open(database)?.grant_rationale(work, issue, principal)?)
+        }
+        ["revoke-rationale", database, grant] => {
+            Store::open(database)?.revoke_rationale(number(grant, "rationale grant")?)?;
             json!(null)
         }
         [
@@ -87,10 +116,12 @@ fn run() -> Result<()> {
             return Err(Error::Invalid(
                 "Usage: contextist COMMAND DB ...\n\
              import DB WORK FIXTURE | handoff DB WORK [REVISION]\n\
-             export-prov DB WORK REVISION DATASET\n\
+             export-prov DB WORK REVISION DATASET | export-rationale DB WORK REVISION DATASET\n\
              commit DB WORK REQUEST | commit-as DB WORK PRINCIPAL REQUEST\n\
              publish DB RELEASE DIGEST IR | approve DB WORK PRINCIPAL RELEASE DIGEST\n\
              revoke DB APPROVAL | prepare DB WORK PRINCIPAL APPROVAL REVISION GENERATION\n\
+             register-rationale-reason DB WORK ISSUE POSITION REASON EXPLANATION\n\
+             grant-rationale DB WORK ISSUE PRINCIPAL | revoke-rationale DB GRANT\n\
              check-ir DB WORK REVISION IR"
                     .into(),
             ));

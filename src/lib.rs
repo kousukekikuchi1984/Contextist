@@ -3,12 +3,14 @@ mod ir;
 mod model;
 mod provenance;
 mod query;
+mod rationale;
 mod store;
 
 pub use ir::handoff_from_ir;
 pub use model::{Binding, Release, Snapshot};
-pub use provenance::export_provenance;
+pub use provenance::{export_provenance, export_rationale};
 pub use query::handoff;
+pub use rationale::{Outcome, OutcomeStatus, OutcomeUpdate, RationaleSnapshot};
 pub use store::{Change, Head, Request, Store};
 
 use thiserror::Error;
@@ -31,6 +33,8 @@ pub enum Error {
     Unpublished(String),
     #[error("activation authorization denied: {0}")]
     Unauthorized(&'static str),
+    #[error("rationale authorization denied: {0}")]
+    RationaleUnauthorized(&'static str),
     #[error(transparent)]
     Sql(#[from] rusqlite::Error),
     #[error(transparent)]

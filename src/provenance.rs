@@ -1,10 +1,17 @@
-use std::path::Path;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
-use rusqlite::{Connection, OpenFlags, params};
+use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::{Change, Request, Result, Snapshot, require, store::required_read};
+use crate::rationale::rationale_at;
+use crate::store::{
+    ObservationCommit, observation_commit, readable_database_version, required_read,
+};
+use crate::{Result, Snapshot, require};
 
 const CT: &str = "https://github.com/kousukekikuchi1984/Contextist#";
 
@@ -15,32 +22,10 @@ pub fn export_provenance(
     revision: i64,
     dataset: &str,
 ) -> Result<Value> {
-    require(revision > 0, || "revision must be positive".into())?;
-    require(!dataset.trim().is_empty(), || {
-        "dataset identifier must not be empty".into()
-    })?;
-    let mut connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let mut connection = open_export(path, revision, dataset)?;
     let tx = connection.transaction()?;
-    let version: i64 = tx.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    require(matches!(version, 1 | 2), || {
-        "unsupported Contextist database version for export".into()
-    })?;
+    readable_database_version(&tx)?;
     let (head, snapshot) = required_read(&tx, work, Some(revision))?;
-    let request = {
-        let mut query =
-            tx.prepare("SELECT request FROM receipts WHERE work = ?1 AND revision = ?2 LIMIT 2")?;
-        let mut rows = query.query(params![work, revision])?;
-        let request = rows
-            .next()?
-            .map(|row| row.get::<_, String>(0))
-            .transpose()?;
-        require(rows.next()?.is_none(), || {
-            "multiple receipts for saved revision".into()
-        })?;
-        request
-            .map(|request| serde_json::from_str::<Request>(&request))
-            .transpose()?
-    };
 
     let iri = |kind: &str, key: &str| resource_iri(dataset, work, kind, key);
     let revision_iri = iri("revision", &revision.to_string());
@@ -48,23 +33,13 @@ pub fn export_provenance(
     saved["ctx:mappingVersion"] = json!(1);
     let mut graph = Vec::new();
 
-    if let Some(Request {
-        expected,
+    if let Some(ObservationCommit {
+        parent,
         actor,
-        change: Change::RecordObservation { id, evidence, .. },
-        ..
-    }) = request
+        id,
+        evidence,
+    }) = observation_commit(&tx, work, head, &snapshot)?
     {
-        require(
-            expected.revision == snapshot.parent
-                && expected.generation == head.generation
-                && snapshot.has_recorded_observation(&id, evidence.as_deref()),
-            || "observation receipt does not match saved revision".into(),
-        )?;
-        let (parent_head, parent) = required_read(&tx, work, Some(expected.revision))?;
-        require(parent_head == expected, || {
-            "observation receipt does not match parent head".into()
-        })?;
         let parent_iri = iri("revision", &parent.revision.to_string());
         let activity_iri = iri("commit", &revision.to_string());
         let actor_iri = iri("actor", &actor);
@@ -101,6 +76,102 @@ pub fn export_provenance(
         },
         "@graph": graph
     }))
+}
+
+/// Export outcomes visible at a saved work revision and cite their original PROV-O evidence.
+pub fn export_rationale(
+    path: impl AsRef<Path>,
+    work: &str,
+    revision: i64,
+    dataset: &str,
+) -> Result<Value> {
+    let mut connection = open_export(path, revision, dataset)?;
+    let tx = connection.transaction()?;
+    let rationale = rationale_at(&tx, work, revision)?;
+    tx.commit()?;
+
+    let iri = |kind: &str, key: &str| resource_iri(dataset, work, kind, key);
+    let mut graph = Vec::new();
+    let mut outcomes = Vec::new();
+    let mut positions = BTreeMap::<&str, Vec<Value>>::new();
+    let mut issues = BTreeSet::new();
+    for outcome in &rationale.outcomes {
+        let issue = iri("rationale-issue", &outcome.issue);
+        let position = iri("rationale-position", &outcome.position);
+        if issues.insert(&outcome.issue) {
+            graph.push(
+                json!({ "@id": issue, "@type": "ibis:Issue", "ctx:nativeId": outcome.issue }),
+            );
+        }
+        positions
+            .entry(&outcome.position)
+            .or_default()
+            .push(json!({ "@id": issue }));
+        let reason = iri(
+            "rationale-reason",
+            &json!([outcome.issue, outcome.position, outcome.reason]).to_string(),
+        );
+        graph.push(json!({
+            "@id": reason,
+            "@type": "ctx:RationaleReason",
+            "ctx:nativeId": outcome.reason,
+            "ctx:issue": { "@id": issue },
+            "rdfs:label": outcome.explanation
+        }));
+        let record = iri(
+            "rationale-outcome",
+            &json!([outcome.issue, outcome.position, outcome.revision]).to_string(),
+        );
+        outcomes.push(json!({ "@id": record }));
+        graph.push(json!({
+            "@id": record,
+            "@type": "ctx:AlternativeOutcome",
+            "ctx:issue": { "@id": issue },
+            "ctx:alternative": { "@id": position },
+            "ctx:status": outcome.status,
+            "ctx:justifiedBy": { "@id": reason },
+            "ctx:rationaleReviewerId": outcome.principal,
+            "ctx:citesEvidence": { "@id": iri("evidence", &outcome.evidence) },
+            "ctx:evidenceRevision": { "@id": iri("revision", &outcome.source_revision.to_string()) },
+            "ctx:recordedAtRevision": { "@id": iri("revision", &outcome.revision.to_string()) }
+        }));
+    }
+    for (position, issues) in positions {
+        graph.push(json!({
+            "@id": iri("rationale-position", position), "@type": "ibis:Position",
+            "ctx:nativeId": position, "ibis:responds-to": issues
+        }));
+    }
+    graph.push(json!({
+        "@id": iri("rationale-snapshot", &revision.to_string()),
+        "@type": "ctx:RationaleSnapshot",
+        "ctx:aboutRevision": { "@id": iri("revision", &revision.to_string()) },
+        "ctx:rationaleRevision": { "@value": revision.to_string(), "@type": "xsd:integer" },
+        "ctx:releaseId": rationale.release.id,
+        "ctx:releaseDigest": rationale.release.digest,
+        "ctx:rationaleMappingVersion": 1,
+        "ctx:includesOutcome": outcomes
+    }));
+    Ok(json!({
+        "@context": {
+            "@version": 1.1, "ctx": CT,
+            "ibis": "https://vocab.methodandstructure.com/ibis#",
+            "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+            "xsd": "http://www.w3.org/2001/XMLSchema#"
+        },
+        "@graph": graph
+    }))
+}
+
+fn open_export(path: impl AsRef<Path>, revision: i64, dataset: &str) -> Result<Connection> {
+    require(revision > 0, || "revision must be positive".into())?;
+    require(!dataset.trim().is_empty(), || {
+        "dataset identifier must not be empty".into()
+    })?;
+    Ok(Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?)
 }
 
 fn revision_node(iri: &str, work: &str, snapshot: &Snapshot) -> Value {
