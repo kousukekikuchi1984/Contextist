@@ -1,0 +1,38 @@
+{
+  "revision": 4,
+  "parent": 3,
+  "release": {"id": "contextist@1", "digest": "sha256:3ce4622a660ff0d7c1fa624d1451c3ee756a66863082fb0844f30a2d2e08dc57"},
+  "entities": [
+    {"id": "catalog", "type": "Work", "fields": {":work/key": "catalog", ":work/title": "Refresh the product catalog"}},
+    {"id": "billing", "type": "Work", "fields": {":work/key": "billing", ":work/title": "Close the billing period"}},
+    {"id": "mira", "type": "Actor", "fields": {":actor/name": "Mira"}},
+    {"id": "agent-session-a", "type": "Actor", "fields": {":actor/name": "Planning session A"}},
+    {"id": "objective-preview", "type": "Objective", "fields": {":objective/work": "catalog", ":objective/text": "Publish a preview of the refreshed catalog."}},
+    {"id": "constraint-window", "type": "Constraint", "fields": {":constraint/work": "catalog", ":constraint/text": "No writes during the accounting freeze from 18:00 to 20:00 UTC."}},
+    {"id": "constraint-rollout", "type": "Constraint", "fields": {":constraint/work": "catalog", ":constraint/text": "Limit the preview to the review group."}},
+    {"id": "constraint-billing", "type": "Constraint", "fields": {":constraint/work": "billing", ":constraint/text": "Complete the invoice reconciliation before close."}},
+    {"id": "decision-full", "type": "Decision", "fields": {":decision/work": "catalog", ":decision/text": "Use the full product catalog for preview."}},
+    {"id": "decision-sample", "type": "Decision", "fields": {":decision/work": "catalog", ":decision/text": "Use the reviewed sample for preview."}},
+    {"id": "evidence-review", "type": "Evidence", "fields": {":evidence/work": "catalog", ":evidence/source": "artifact:preview-review/4"}},
+    {"id": "proposal-sample", "type": "Proposal", "fields": {":proposal/work": "catalog", ":proposal/text": "Use the reviewed sample."}},
+    {"id": "proposal-preview-url", "type": "Proposal", "fields": {":proposal/work": "catalog", ":proposal/text": "Give reviewers a short preview URL."}},
+    {"id": "observation-delay", "type": "Observation", "fields": {":observation/work": "catalog", ":observation/text": "The supplier export may arrive after the preview window.", ":observation/category": "delivery-risk"}},
+    {"id": "question-owner", "type": "OpenQuestion", "fields": {":open-question/work": "catalog", ":open-question/text": "Who will verify the supplier export?", ":open-question/state": "open"}},
+    {"id": "question-format", "type": "OpenQuestion", "fields": {":open-question/work": "catalog", ":open-question/text": "Which preview format should be used?", ":open-question/state": "resolved"}},
+    {"id": "checkpoint-plan", "type": "Checkpoint", "fields": {":checkpoint/work": "catalog", ":checkpoint/revision": 3, ":checkpoint/next-step": "Review the preview sample."}},
+    {"id": "checkpoint-preview", "type": "Checkpoint", "fields": {":checkpoint/work": "catalog", ":checkpoint/revision": 4, ":checkpoint/next-step": "Verify the reviewed sample and create a preview."}}
+  ],
+  "links": [
+    {"type": "supports", "from": "decision-full", "to": "objective-preview"},
+    {"type": "supports", "from": "decision-sample", "to": "objective-preview"},
+    {"type": "governed-by", "from": "decision-sample", "to": "constraint-rollout"},
+    {"type": "supported-by", "from": "decision-sample", "to": "evidence-review"},
+    {"type": "supersedes", "from": "decision-sample", "to": "decision-full"},
+    {"type": "authorized-by", "from": "decision-full", "to": "mira"},
+    {"type": "authorized-by", "from": "decision-sample", "to": "mira"},
+    {"type": "proposed-by", "from": "proposal-sample", "to": "agent-session-a"},
+    {"type": "proposed-by", "from": "proposal-preview-url", "to": "agent-session-a"},
+    {"type": "confirms", "from": "decision-sample", "to": "proposal-sample"},
+    {"type": "documented-by", "from": "observation-delay", "to": "evidence-review"}
+  ]
+}
