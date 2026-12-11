@@ -173,6 +173,9 @@ class ExportTest(unittest.TestCase):
     def test_legacy_layout_is_not_migrated(self):
         with closing(sqlite3.connect(self.db)) as connection:
             connection.executescript("""
+                DROP TABLE rationale_outcomes;
+                DROP TABLE rationale_grants;
+                DROP TABLE rationale_reasons;
                 DROP TABLE prepared_migrations;
                 DROP TABLE activation_approvals;
                 DROP TABLE ontology_releases;

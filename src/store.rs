@@ -4,7 +4,8 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 
 use crate::governance::{GOVERNANCE_SCHEMA, authorized_snapshot};
-use crate::{Error, Release, Result, Snapshot, require};
+use crate::rationale::{RATIONALE_SCHEMA, authorize_outcome, insert_outcome};
+use crate::{Error, OutcomeUpdate, Release, Result, Snapshot, require};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -31,6 +32,9 @@ pub enum Change {
         category: String,
         evidence: Option<String>,
     },
+    RecordOutcome {
+        outcome: OutcomeUpdate,
+    },
     /// Retained for exact replay of receipts written by database version 1.
     ActivateV2,
     Activate {
@@ -40,6 +44,20 @@ pub enum Change {
 
 pub struct Store {
     pub(crate) connection: Connection,
+}
+
+pub(crate) const DATABASE_VERSION: i64 = 3;
+
+pub(crate) fn database_version(connection: &Connection) -> Result<i64> {
+    Ok(connection.query_row("PRAGMA user_version", [], |row| row.get(0))?)
+}
+
+pub(crate) fn readable_database_version(connection: &Connection) -> Result<i64> {
+    let version = database_version(connection)?;
+    require((1..=DATABASE_VERSION).contains(&version), || {
+        "unsupported Contextist database version for export".into()
+    })?;
+    Ok(version)
 }
 
 const SCHEMA: &str = "
@@ -71,21 +89,21 @@ impl Store {
         let mut connection = Connection::open(path)?;
         connection.busy_timeout(Duration::from_secs(5))?;
         connection.execute_batch("PRAGMA foreign_keys = ON; PRAGMA synchronous = FULL;")?;
-        let version = |connection: &Connection| -> rusqlite::Result<i64> {
-            connection.query_row("PRAGMA user_version", [], |row| row.get(0))
-        };
-        if version(&connection)? < 2 {
+        if database_version(&connection)? < DATABASE_VERSION {
             let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let current = version(&tx)?;
+            let current = database_version(&tx)?;
             if current == 0 {
                 tx.execute_batch(SCHEMA)?;
             }
             if current < 2 {
                 tx.execute_batch(GOVERNANCE_SCHEMA)?;
             }
+            if current < 3 {
+                tx.execute_batch(RATIONALE_SCHEMA)?;
+            }
             tx.commit()?;
         }
-        require(version(&connection)? == 2, || {
+        require(database_version(&connection)? == DATABASE_VERSION, || {
             "unsupported Contextist database version".into()
         })?;
         Ok(Self { connection })
@@ -120,10 +138,13 @@ impl Store {
     }
 
     pub fn commit(&mut self, work: &str, request: &Request) -> Result<Head> {
-        if !matches!(request.change, Change::RecordObservation { .. }) {
-            return Err(Error::Unauthorized("use commit_as for activation"));
+        match request.change {
+            Change::RecordObservation { .. } => self.commit_as(work, &request.actor, request),
+            Change::RecordOutcome { .. } => {
+                Err(Error::RationaleUnauthorized("use commit_as for rationale"))
+            }
+            _ => Err(Error::Unauthorized("use commit_as for activation")),
         }
-        self.commit_as(work, &request.actor, request)
     }
 
     /// The caller supplies the principal established at its trust boundary.
@@ -189,11 +210,18 @@ impl Store {
                 snapshot.add_observation(work, id, text, category, evidence.as_deref());
                 successor(current, false)?
             }
+            Change::RecordOutcome { outcome } => {
+                authorize_outcome(&tx, work, principal, current, &snapshot, outcome)?;
+                successor(current, false)?
+            }
         };
         snapshot.parent = current.revision;
         snapshot.revision = head.revision;
         snapshot.validate_work(work)?;
         insert_revision(&tx, work, head, &snapshot)?;
+        if let Change::RecordOutcome { outcome } = &request.change {
+            insert_outcome(&tx, work, principal, head.revision, outcome)?;
+        }
         tx.execute(
             "UPDATE work_heads SET revision = ?1 WHERE work = ?2",
             params![head.revision, work],
@@ -285,6 +313,61 @@ pub(crate) fn required_read(
         work: work.to_owned(),
         revision,
     })
+}
+
+pub(crate) struct ObservationCommit {
+    pub parent: Snapshot,
+    pub actor: String,
+    pub id: String,
+    pub evidence: Option<String>,
+}
+
+pub(crate) fn observation_commit(
+    connection: &Connection,
+    work: &str,
+    head: Head,
+    snapshot: &Snapshot,
+) -> Result<Option<ObservationCommit>> {
+    let request = {
+        let mut query = connection
+            .prepare("SELECT request FROM receipts WHERE work = ?1 AND revision = ?2 LIMIT 2")?;
+        let mut rows = query.query(params![work, head.revision])?;
+        let request = rows
+            .next()?
+            .map(|row| row.get::<_, String>(0))
+            .transpose()?;
+        require(rows.next()?.is_none(), || {
+            "multiple receipts for saved revision".into()
+        })?;
+        request
+            .map(|request| serde_json::from_str::<Request>(&request))
+            .transpose()?
+    };
+    let Some(Request {
+        expected,
+        actor,
+        change: Change::RecordObservation { id, evidence, .. },
+        ..
+    }) = request
+    else {
+        return Ok(None);
+    };
+    require(
+        expected.revision == snapshot.parent
+            && expected.generation == head.generation
+            && snapshot.has_recorded_observation(&id, evidence.as_deref()),
+        || "observation receipt does not match saved revision".into(),
+    )?;
+    let (parent_head, parent) = required_read(connection, work, Some(expected.revision))?;
+    require(parent_head == expected, || {
+        "observation receipt does not match parent head".into()
+    })?;
+    Ok(Some(ObservationCommit {
+        parent,
+        actor,
+        id,
+        evidence,
+    }))
 }
 
 #[cfg(test)]

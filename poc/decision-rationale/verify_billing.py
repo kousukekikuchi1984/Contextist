@@ -1,5 +1,6 @@
 """Query the billing snapshots and their native provenance with RDFLib."""
 
+from copy import deepcopy
 import json
 from pathlib import Path
 import subprocess
@@ -26,6 +27,22 @@ SELECT ?revision ?issue ?position ?outcome ?status ?reason ?evidence ?reviewer W
   ?issue a ibis:Issue ; ctx:aboutRevision ?saved .
   ?reason a ibis:Argument ; ctx:issue ?issue ; ctx:citesEvidence ?evidence .
   ?saved a ctx:SavedRevision ; ctx:work "billing" ; prov:wasGeneratedBy ?commit .
+  ?observation a ctx:Observation ; prov:wasGeneratedBy ?commit ;
+    ctx:documentedBy ?evidence .
+  ?evidence a prov:Entity .
+}
+"""
+NATIVE_QUERY = """
+SELECT ?issueId ?position ?outcome ?status ?reasonId ?evidence WHERE {
+  ?snapshot a ctx:RationaleSnapshot ; ctx:rationaleRevision ?revision ;
+    ctx:includesOutcome ?outcome .
+  ?outcome a ctx:AlternativeOutcome ; ctx:issue ?issue ;
+    ctx:alternative ?position ; ctx:status ?status ; ctx:justifiedBy ?reason ;
+    ctx:citesEvidence ?evidence ; ctx:evidenceRevision ?source .
+  ?issue a ibis:Issue ; ctx:nativeId ?issueId .
+  ?position a ibis:Position ; ibis:responds-to ?issue .
+  ?reason a ctx:RationaleReason ; ctx:issue ?issue ; ctx:nativeId ?reasonId .
+  ?source a ctx:SavedRevision ; ctx:work "billing" ; prov:wasGeneratedBy ?commit .
   ?observation a ctx:Observation ; prov:wasGeneratedBy ?commit ;
     ctx:documentedBy ?evidence .
   ?evidence a prov:Entity .
@@ -148,6 +165,78 @@ class BillingTest(unittest.TestCase):
 
     def test_reason_must_belong_to_the_updated_issue(self):
         self.assert_rejected(ValueError, "reason from this issue", reason="partial-ledger")
+
+    def test_native_cli_exports_historical_outcomes_with_original_evidence(self):
+        # Start a new store with the same fixture and saved PROV-O evidence.
+        self.db = self.root / "native.db"
+        seed = deepcopy(self.native)
+        position = self.fixture["position"]
+        seed["entities"].append({
+            "id": position["id"], "type": "Proposal",
+            "fields": {":proposal/work": "billing", ":proposal/text": position["label"]},
+        })
+        for issue in self.fixture["issues"]:
+            seed["entities"].append({
+                "id": issue["id"], "type": "OpenQuestion",
+                "fields": {":open-question/work": "billing", ":open-question/text": issue["label"],
+                           ":open-question/state": "open"},
+            })
+        self.cli("import", "billing", self.write("native-issues.json", seed))
+        head = json.loads(self.cli("commit", "billing", self.write(
+            "native-observation.json", self.fixture["observation_request"]
+        )))
+        provenance = parse(self.export("billing"))
+        grants = {}
+        for issue in self.fixture["issues"]:
+            for reason in issue["arguments"]:
+                self.cli("register-rationale-reason", "billing", issue["id"], position["id"],
+                         reason["id"], reason["claim"])
+            grants[issue["id"]] = json.loads(self.cli(
+                "grant-rationale", "billing", issue["id"], issue["authorized_reviewer"]
+            ))
+
+        def record(base, issue, principal, values, command):
+            request = self.write("native-outcome.json", {
+                "expected": base, "actor": principal, "command_id": command,
+                "change": {
+                    "type": "record_outcome",
+                    "outcome": {
+                        **values, "issue": issue, "position": position["id"],
+                        "evidence": self.fixture["native_evidence"]["id"],
+                        "source_revision": self.fixture["revision"], "grant": grants[issue],
+                    },
+                },
+            })
+            return json.loads(self.cli("commit-as", "billing", principal, request))
+
+        for issue in self.fixture["issues"]:
+            head = record(head, issue["id"], issue["authorized_reviewer"], issue["initial"],
+                          "native-initial-" + issue["id"])
+        first = self.cli("export-rationale", "billing", head["revision"], "billing-rationale-poc")
+        event = self.fixture["update"]
+        updated = record(head, event["issue"], event["principal"],
+                         {"status": event["status"], "reason": event["reason"]}, "native-update")
+        db_before = self.db.read_bytes()
+        self.assertEqual(self.cli("export-rationale", "billing", head["revision"],
+                                  "billing-rationale-poc"), first)
+        second = self.cli("export-rationale", "billing", updated["revision"], "billing-rationale-poc")
+        self.assertEqual(self.db.read_bytes(), db_before)
+        combined = parse(json.loads(first)) + parse(json.loads(second)) + provenance
+        versions = [
+            list(combined.query(NATIVE_QUERY, initNs={"ctx": CTX, "ibis": BIS, "prov": PROV},
+                                initBindings={"revision": Literal(revision["revision"])}))
+            for revision in (head, updated)
+        ]
+        before, after = [{str(row.issueId): row for row in rows} for rows in versions]
+        for rows in versions:
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(len({row.position for row in rows}), 1)
+            self.assertEqual({row.evidence for row in rows}, {self.evidence})
+        self.assertEqual(before["month-end-close"], after["month-end-close"])
+        self.assertEqual(str(before["review-procedure"].status), "accepted")
+        self.assertEqual(str(after["review-procedure"].status), "rejected")
+        self.assertEqual(str(after["review-procedure"].reasonId), "missing-credit-notes")
+        self.assertNotEqual(before["review-procedure"].outcome, after["review-procedure"].outcome)
 
 
 if __name__ == "__main__":

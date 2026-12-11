@@ -400,6 +400,24 @@ impl Snapshot {
                 .eq(evidence)
     }
 
+    pub(crate) fn has_issue(&self, id: &str) -> bool {
+        self.entities
+            .iter()
+            .any(|entity| entity.kind == Kind::OpenQuestion && entity.id == id)
+    }
+
+    pub(crate) fn validate_rationale_pair(&self, issue: &str, position: &str) -> Result<()> {
+        require(self.has_issue(issue), || {
+            format!("unknown rationale issue {issue}")
+        })?;
+        require(
+            self.entities
+                .iter()
+                .any(|entity| entity.kind == Kind::Proposal && entity.id == position),
+            || format!("unknown rationale position {position}"),
+        )
+    }
+
     pub(crate) fn migrate(&mut self) -> Result<()> {
         require(Release::identify(&self.release)? == Release::V1, || {
             "activation only supports V1 to V2".into()
@@ -474,7 +492,7 @@ impl Snapshot {
     }
 }
 
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     let mut bytes = id.bytes();
     bytes.next().is_some_and(|byte| byte.is_ascii_lowercase())
         && bytes.all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
