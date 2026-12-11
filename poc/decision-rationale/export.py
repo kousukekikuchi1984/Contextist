@@ -21,6 +21,24 @@ def ref(iri):
     return {"@id": iri}
 
 
+def outcome_node(iri, issue, position, status, reasons):
+    return {
+        "@id": iri, "@type": "ctx:AlternativeOutcome",
+        "ctx:issue": ref(issue), "ctx:alternative": ref(position),
+        "ctx:status": status, "ctx:justifiedBy": [ref(reason) for reason in reasons],
+    }
+
+
+def jsonld(graph):
+    return {
+        "@context": {
+            "@version": 1.1, "ctx": CT, "ibis": IBIS,
+            "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+        },
+        "@graph": graph,
+    }
+
+
 def source_evidence(document, fixture, native):
     context = document.get("@context", {})
     if not isinstance(context, dict) or context.get("ctx") != CT or context.get("prov") != PROV:
@@ -110,11 +128,9 @@ def project(fixture, document, native, *, ibis_only=False):
         reasons = outcome.get("justified_by", [])
         if not reasons or any(reason not in arguments for reason in reasons):
             raise ValueError(f"outcome for {key} requires a reason from that alternative")
-        node = {
-            "@id": iri("outcome", key), "@type": "ctx:AlternativeOutcome",
-            "ctx:issue": ref(issue), "ctx:alternative": ref(position),
-            "ctx:status": status, "ctx:justifiedBy": [ref(arguments[reason]) for reason in reasons],
-        }
+        node = outcome_node(
+            iri("outcome", key), issue, position, status, [arguments[reason] for reason in reasons]
+        )
         if decision := outcome.get("recorded_decision"):
             if status != "accepted":
                 raise ValueError("native confirmation requires an accepted outcome")
@@ -129,13 +145,7 @@ def project(fixture, document, native, *, ibis_only=False):
             node["ctx:recordedDecision"] = ref(decision_iri)
         graph.append(node)
 
-    return {
-        "@context": {
-            "@version": 1.1, "ctx": CT, "ibis": IBIS,
-            "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
-        },
-        "@graph": graph,
-    }
+    return jsonld(graph)
 
 
 if __name__ == "__main__":
