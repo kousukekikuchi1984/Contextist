@@ -14,6 +14,13 @@ pub struct Head {
     pub generation: i64,
 }
 
+impl Head {
+    pub(crate) const UNINITIALIZED: Self = Self {
+        revision: 0,
+        generation: 0,
+    };
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
@@ -26,6 +33,21 @@ pub struct Request {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case", tag = "type", deny_unknown_fields)]
 pub enum Change {
+    InitializeWork {
+        title: String,
+    },
+    RegisterObjective {
+        id: String,
+        text: String,
+    },
+    RegisterConstraint {
+        id: String,
+        text: String,
+    },
+    RegisterEvidence {
+        id: String,
+        source: String,
+    },
     RecordObservation {
         id: String,
         text: String,
@@ -34,6 +56,23 @@ pub enum Change {
     },
     RecordOutcome {
         outcome: OutcomeUpdate,
+    },
+    SaveCheckpoint {
+        id: String,
+        next_step: String,
+    },
+    RegisterQuestion {
+        id: String,
+        text: String,
+    },
+    ResolveQuestion {
+        id: String,
+    },
+    ConfirmDecision {
+        id: String,
+        text: String,
+        objective: String,
+        evidence: String,
     },
     /// Retained for exact replay of receipts written by database version 1.
     ActivateV2,
@@ -143,7 +182,12 @@ impl Store {
             Change::RecordOutcome { .. } => {
                 Err(Error::RationaleUnauthorized("use commit_as for rationale"))
             }
-            _ => Err(Error::Unauthorized("use commit_as for activation")),
+            Change::ActivateV2 | Change::Activate { .. } => {
+                Err(Error::Unauthorized("use commit_as for activation"))
+            }
+            _ => Err(Error::Unauthorized(
+                "use the operational interface or trusted commit-as",
+            )),
         }
     }
 
@@ -186,6 +230,28 @@ impl Store {
             return Ok(head);
         }
 
+        if let Change::InitializeWork { title } = &request.change {
+            require(request.expected == Head::UNINITIALIZED, || {
+                "initialization requires revision and generation zero".into()
+            })?;
+            if read(&tx, work, None)?.is_some() {
+                return Err(Error::AlreadyExists(work.to_owned()));
+            }
+            let head = Head {
+                revision: 1,
+                generation: 1,
+            };
+            let snapshot = Snapshot::new_work(work, title)?;
+            insert_revision(&tx, work, head, &snapshot)?;
+            tx.execute(
+                "INSERT INTO work_heads VALUES (?1, ?2)",
+                params![work, head.revision],
+            )?;
+            insert_receipt(&tx, work, request, &request_json, head)?;
+            tx.commit()?;
+            return Ok(head);
+        }
+
         let (current, mut snapshot) = required_read(&tx, work, None)?;
         if current != request.expected {
             return Err(Error::Stale {
@@ -214,6 +280,11 @@ impl Store {
                 authorize_outcome(&tx, work, principal, current, &snapshot, outcome)?;
                 successor(current, false)?
             }
+            change => {
+                let next = successor(current, false)?;
+                snapshot.apply_operation(work, principal, next.revision, change)?;
+                next
+            }
         };
         snapshot.parent = current.revision;
         snapshot.revision = head.revision;
@@ -226,13 +297,24 @@ impl Store {
             "UPDATE work_heads SET revision = ?1 WHERE work = ?2",
             params![head.revision, work],
         )?;
-        tx.execute(
-            "INSERT INTO receipts VALUES (?1, ?2, ?3, ?4)",
-            params![work, request.command_id, request_json, head.revision],
-        )?;
+        insert_receipt(&tx, work, request, &request_json, head)?;
         tx.commit()?;
         Ok(head)
     }
+}
+
+fn insert_receipt(
+    connection: &Connection,
+    work: &str,
+    request: &Request,
+    request_json: &str,
+    head: Head,
+) -> Result<()> {
+    connection.execute(
+        "INSERT INTO receipts VALUES (?1, ?2, ?3, ?4)",
+        params![work, request.command_id, request_json, head.revision],
+    )?;
+    Ok(())
 }
 
 pub(crate) fn successor(current: Head, activation: bool) -> Result<Head> {

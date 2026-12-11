@@ -9,6 +9,7 @@ on:
       - 'tests/**'
       - 'poc/open-ontology/fixtures/**'
       - 'poc/decision-rationale/**'
+      - 'poc/delegist-dogfood/**'
 
 permissions:
   contents: read

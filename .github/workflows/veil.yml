@@ -36,3 +36,7 @@ jobs:
           test: false
       - name: Check Contextist activation
         run: sh formal/verify.sh .veil-upstream
+      - name: Check Contextist agent initialization and checkpoint properties
+        run: |
+          lean_toolchain=$(cat .veil-upstream/lean-toolchain)
+          elan run "$lean_toolchain" lean -DwarningAsError=true formal/AgentOperations.lean

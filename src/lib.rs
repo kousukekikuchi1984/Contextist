@@ -1,3 +1,4 @@
+mod agent;
 mod governance;
 mod ir;
 mod model;
@@ -6,6 +7,7 @@ mod query;
 mod rationale;
 mod store;
 
+pub use agent::agent_response;
 pub use ir::handoff_from_ir;
 pub use model::{Binding, Release, Snapshot};
 pub use provenance::{export_provenance, export_rationale};

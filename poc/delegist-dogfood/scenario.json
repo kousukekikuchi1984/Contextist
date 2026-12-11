@@ -1,0 +1,19 @@
+{
+  "work": "delegist-handoff",
+  "title": "Delegist receipt reconciliation handoff",
+  "objective": "Verify that a replacement orchestrator can reconcile Delegist work using saved evidence and a checkpoint.",
+  "constraint": "Reconcile missing or unknown receipts before dispatching another execution.",
+  "question": "Which host-side acceptance check should the first live dogfood exercise?",
+  "source": {
+    "revision": "a4bec13f0796244c5f3dc04aaa355b908369875c89699f5fc39cf24ba57b462f",
+    "path": "docs/architecture.md",
+    "locator": "https://github.com/kousukekikuchi1984/Delegist/blob/a4bec13f0796244c5f3dc04aaa355b908369875c89699f5fc39cf24ba57b462f/docs/architecture.md",
+    "observation": "Delegist's checked-in execution contract treats a missing receipt as unknown and requires an independent host verifier after a completed turn."
+  },
+  "synthetic_dogfood": {
+    "decision": "For this synthetic handoff, require the replacement agent to plan independent acceptance before any new dispatch.",
+    "checkpoint": "Inspect the recorded Delegist receipt contract and outline the host-side acceptance check.",
+    "replacement_progress": "Synthetic proxy progress: drafted a host-side acceptance check without dispatching an agent.",
+    "next_checkpoint": "In a separately authorized live trial, compare the acceptance check with a saved Delegist report."
+  }
+}

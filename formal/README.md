@@ -33,3 +33,11 @@ Veil's interpreted checker explores up to six transitions from the initial state
 ## Rust correspondence
 
 Rust integration tests exercise the same successful activation and revocation sequences, as well as rejected digest substitutions, different work and principal, stale preparations, competing activations, and a failed receipt insert. The regrant test checks that a new approval requires a fresh preparation. The Rust store preserves command receipts after revocation for exact retries by the same principal. [Rust reproduction and trust boundary](../docs/durable-rust.md)
+
+## Agent operations
+
+[AgentOperations.lean](AgentOperations.lean) checks admission for an empty work, rejects an ungranted initialization or checkpoint, rejects stale revision and generation tokens, and proves that a saved checkpoint preserves the abstract mandatory records and activation generation. It models admission as a supplied permission bit. The Veil activation model still supplies the transaction and replay abstraction. Rust integration tests separately exercise the JSON policy, checkpoint replacement, historical reads, and the two-process handoff.
+
+```sh
+elan run leanprover/lean4:v4.35.0 lean -DwarningAsError=true formal/AgentOperations.lean
+```

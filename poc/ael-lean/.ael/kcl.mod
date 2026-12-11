@@ -9,5 +9,5 @@ ael = { path = ".gen/ael" }
 [ael]
 ignore = [
     "src/main.rs", "src/lib.rs", "src/model.rs", "src/governance.rs",
-    "src/ir.rs", "src/provenance.rs", "src/rationale.rs", "tests/**", "poc/**",
+    "src/ir.rs", "src/provenance.rs", "src/rationale.rs", "src/agent.rs", "tests/**", "poc/**",
 ]
