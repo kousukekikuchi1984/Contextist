@@ -4,7 +4,7 @@
 
 ## Decision under consideration
 
-Use Open Ontology as an executable reference. Take a small native Rust core with explicit version and transaction semantics forward as the baseline (C). Keep build-time Forma compilation with a Contextist-owned artifact profile (B) as a bounded interoperability experiment. The repository does not commit to a production ontology language or store.
+Use Open Ontology as an executable reference. Take a small native Rust core with explicit version and transaction semantics forward as the baseline (C). Keep build-time Forma compilation with a Contextist-owned artifact profile (B) as a bounded interoperability experiment. Use an explicit PROV-O export profile to reuse provenance vocabulary and keep decision authority and handoff semantics in the native operational contract. The repository does not commit to a production ontology language or store.
 
 ## Alternatives
 
@@ -23,6 +23,10 @@ Start with work-scoped typed records and a few explicit joins or parameterized q
 ### D · Defer graph tooling and use a scoped relational schema
 
 Use transactional tables and versioned SQL views as the ontology-facing interface. This is a concrete variant of C and a practical control for B. It trades portable Datalog and author-friendly declarations for familiar operations, efficient indexed reads, and fewer dependencies. Schema and data migration still need to respect per-work version bindings and historical queries. Choose storage after comparing it against those requirements.
+
+### E · RDF/OWL and SHACL at an interoperability boundary
+
+A versioned RDF projection preserves canonical IRIs and permits profile validation and selected entailments where a partner requires them. Test explicit mappings with SHACL and pinned fixtures before depending on a reasoner. As a production store, a full RDF runtime would also need proven work isolation, atomic release activation, historical consistency, and an explicit policy for how inferred facts enter transactional operations. Those requirements and the maintenance of external import closures make it a heavier default. Preferring E as an exchange boundary can coexist with C. [Reuse and interoperability evidence](../research/ontology-reuse.md)
 
 ## Milestone results
 
