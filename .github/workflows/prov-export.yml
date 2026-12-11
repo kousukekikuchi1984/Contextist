@@ -34,3 +34,6 @@ jobs:
       - name: Compare IBIS and the decision rationale profile
         run: |
           "$RUNNER_TEMP/prov-rdf/bin/python" -B poc/decision-rationale/verify.py target/debug/contextist
+      - name: Verify billing outcomes, authority, and history
+        run: |
+          "$RUNNER_TEMP/prov-rdf/bin/python" -B poc/decision-rationale/verify_billing.py target/debug/contextist

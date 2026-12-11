@@ -1,0 +1,68 @@
+{
+  "work": "billing",
+  "revision": 5,
+  "native_evidence": {
+    "id": "evidence-billing-review",
+    "type": "Evidence",
+    "fields": {
+      ":evidence/work": "billing",
+      ":evidence/source": "artifact:invoice-sample-review/1"
+    }
+  },
+  "observation_request": {
+    "expected": {"revision": 4, "generation": 1},
+    "command_id": "record-invoice-review",
+    "actor": "billing-agent",
+    "change": {
+      "type": "record_observation",
+      "id": "observation-invoice-sample-review",
+      "text": "The review artifact records which invoice cases the sample covers.",
+      "category": "progress",
+      "evidence": "evidence-billing-review"
+    }
+  },
+  "position": {
+    "id": "reviewed-invoice-sample",
+    "label": "Use the reviewed invoice sample"
+  },
+  "issues": [
+    {
+      "id": "review-procedure",
+      "label": "What should we use to check the review procedure?",
+      "authorized_reviewer": "billing-review-lead",
+      "arguments": [
+        {
+          "id": "known-cases",
+          "stance": "supports",
+          "claim": "The reviewed sample covers the current review checklist."
+        },
+        {
+          "id": "missing-credit-notes",
+          "stance": "opposes",
+          "claim": "The sample leaves credit notes untested, so it cannot cover the expanded checklist."
+        }
+      ],
+      "initial": {"status": "accepted", "reason": "known-cases"}
+    },
+    {
+      "id": "month-end-close",
+      "label": "What should we use to reconcile the month-end close?",
+      "authorized_reviewer": "billing-close-lead",
+      "arguments": [
+        {
+          "id": "partial-ledger",
+          "stance": "opposes",
+          "claim": "The sample omits open invoices required to reconcile the complete ledger."
+        }
+      ],
+      "initial": {"status": "rejected", "reason": "partial-ledger"}
+    }
+  ],
+  "update": {
+    "expected_revision": 1,
+    "principal": "billing-review-lead",
+    "issue": "review-procedure",
+    "status": "rejected",
+    "reason": "missing-credit-notes"
+  }
+}
