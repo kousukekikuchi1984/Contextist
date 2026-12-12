@@ -38,3 +38,6 @@ jobs:
       - name: Verify billing outcomes, authority, and history
         run: |
           "$RUNNER_TEMP/prov-rdf/bin/python" -B poc/decision-rationale/verify_billing.py target/debug/contextist
+      - name: Verify tool-only handoff without delegation
+        run: |
+          sudo -n /usr/bin/python3 -B poc/delegist-dogfood/verify_tool_runner.py target/debug/contextist
