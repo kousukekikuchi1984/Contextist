@@ -20,3 +20,5 @@ The integration test creates a separate temporary SQLite database. It invokes Ag
 The proxy authenticates neither an external agent nor an operating-system caller. The deployment must enforce the protected process and file boundary described in the [agent protocol](../../docs/agent-operations.md#deployment-boundary). A live GrokBot skill load, tool binding, and external delegated execution remain unverified.
 
 The next milestone is one operator-supervised GrokBot run with a protected wrapper against an experimental Delegist work item. Record one independently verified real execution receipt, stop the first agent session, and have a replacement resume through the same protocol using only the saved work context.
+
+See the [live handoff preflight and runbook](live-handoff.md) for the isolated setup, current blockers, and acceptance evidence for the first live trial.
