@@ -22,6 +22,8 @@ A new decision supersedes an earlier decision with a same-work link. Preserve th
 
 The [local agent interface](agent-operations.md) provides typed updates and revision-bound context with supplemental limits. A protected host policy identifies the caller and controls its allowed work and operations. The [Delegist handoff scenario](../poc/delegist-dogfood/README.md) exercises replacement-agent recovery in a separate database.
 
+The [private MCP integration](private-agent-mcp.md) resolves each HTTP request to a principal and work grants using a separate operator-managed credential store. Client and model-provider identities have no role in this decision. Typed mutations reuse the local agent authority checks and SQLite commit transactions. A replacement credential preserves the principal in future receipts and leaves historical provenance in the work store intact. RDF is an exported snapshot for reads. Credential administration and ontology activation stay in the trusted operator boundary.
+
 ## Mandatory context retrieval
 
 Each operation needs an explicit inclusion rule. Handoff in the PoC includes all constraints linked to the work, even if absent from individual decision links. This is why the accounting freeze appears when the next step is reviewing a catalog preview. Evidence linked to active decisions is mandatory. Pending proposals, observations, and domain risk records are supplemental in this experiment. A domain can propose making a supplemental class mandatory for a specific operation by changing a versioned retrieval contract.

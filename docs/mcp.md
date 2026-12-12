@@ -2,7 +2,7 @@
 
 The Rust service exposes `list_work`, `read`, and `read_evidence` over Streamable HTTP at `/mcp`. It uses the same operator-managed work policy with both read backends. The Docker image defaults to embedded Oxigraph with `--rdf /data/contextist.nq`. Use `--db` to read an existing SQLite database. The [read protocol](read-protocol.md) defines the shared behavior.
 
-The service uses a bearer credential from a file. A credential represents the principal and allowlist in the configured policy. The examples publish a loopback port. A remote pilot requires HTTPS, trusted host names, and a client authentication plan. OAuth and live GrokBot, dots, and Muse connections are outside the tested surface.
+The read-only example uses a bearer credential from a file and publishes a loopback port. For separately revocable principal credentials or SQLite write tools, use the [private agent setup](private-agent-mcp.md).
 
 ## Build and verify
 
@@ -11,7 +11,7 @@ docker build --target tests .
 docker build -t contextist-mcp:local .
 ```
 
-The Rust integration tests negotiate MCP over HTTP, switch between SQLite and RDF, and compare result data, including saved snapshots and evidence. They exercise policy revocation and check the SQLite read-only boundary. To run locally with `curl`, use `cargo test --locked --features service --test service`.
+The Rust integration tests negotiate MCP over HTTP, switch between SQLite and RDF, and compare result data, including saved snapshots and evidence. They exercise policy revocation and check the SQLite read-only boundary. Separate tests run a private SQLite handoff through the same HTTP transport. To run locally with `curl`, use `cargo test --locked --features service --test service`.
 
 ## Run with RDF
 

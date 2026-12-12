@@ -36,7 +36,7 @@ Rust integration tests exercise the same successful activation and revocation se
 
 ## Agent operations
 
-[AgentOperations.lean](AgentOperations.lean) checks admission for an empty work, rejects an ungranted initialization or checkpoint, rejects stale revision and generation tokens, and proves that a saved checkpoint preserves the abstract mandatory records and activation generation. It models admission as a supplied permission bit. The Veil activation model still supplies the transaction and replay abstraction. Rust integration tests separately exercise the JSON policy, checkpoint replacement, historical reads, and the two-process handoff.
+[AgentOperations.lean](AgentOperations.lean) checks admission for an empty work, rejects an ungranted initialization or checkpoint, rejects stale revision and generation tokens, and proves that a saved checkpoint preserves the abstract mandatory records and activation generation. Its transport model derives the actor from the credential verifier's principal and requires an effective grant for the given work and operation. It rejects revoked credentials and privileged operations, proves that rotation preserves the admitted principal, and composes admission with stale checkpoint rejection. The Veil activation model supplies the transaction and replay abstraction. These models assume correct credential resolution, loaded grants, and atomic storage. Rust HTTP tests independently exercise actual auth, SQLite rollback, replay, and provenance.
 
 ```sh
 elan run leanprover/lean4:v4.35.0 lean -DwarningAsError=true formal/AgentOperations.lean
@@ -52,3 +52,9 @@ cargo test --locked --features service --test service
 ```
 
 The [read protocol contract](../docs/read-protocol.md) describes the wire behavior and the limits of the model-to-implementation correspondence.
+
+## Private MCP write protocol
+
+[PrivateMcpVeil.lean](PrivateMcpVeil.lean) explores up to four transitions for two works, two principals and three credentials. A grant or credential can be revoked, and A's original credential can be replaced by a credential for the same principal. A checkpoint commit records its actor and the admission facts for the new revision. The invariants require a live credential, a grant on the target work, attribution to the verified principal, an exact head, and invalidation of the old credential after rotation. The runner removes or substitutes each guard in a temporary model and checks that its named invariant fails.
+
+The model treats admission and persistence as one abstract commit. Rust authorizes each request at admission, so a request already admitted can finish after a revoke. The model covers a checkpoint as an operational write and delegates generation checks and replay to the Lean agent-operations and Veil activation models. The [AEL bindings](../poc/read-protocol/.ael/system.k) connect the invariant to those models and the HTTP tests. Run the read-protocol script above for both Veil models.
