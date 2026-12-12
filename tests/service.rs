@@ -107,11 +107,19 @@ impl Drop for Server {
     }
 }
 
-fn start(directory: &Path) -> (Server, String) {
+fn start(directory: &Path, graph: bool) -> (Server, String) {
     let mut server = Server(
         Command::new(env!("CARGO_BIN_EXE_contextist-service"))
-            .args(["--bind", "127.0.0.1:0", "--db"])
-            .arg(directory.join("contextist.db"))
+            .args([
+                "--bind",
+                "127.0.0.1:0",
+                if graph { "--rdf" } else { "--db" },
+            ])
+            .arg(directory.join(if graph {
+                "contextist.nq"
+            } else {
+                "contextist.db"
+            }))
             .arg("--policy")
             .arg(directory.join("policy.json"))
             .arg("--token-file")
@@ -180,11 +188,40 @@ fn post(base: &str, path: &str, body: Value, headers: &[&str]) -> (u16, Value) {
 }
 
 #[test]
-fn mcp_enforces_scoped_reads_and_saved_revisions() {
+fn mcp_read_contract_is_equivalent_across_sqlite_and_rdf() {
     let directory = tempfile::tempdir().unwrap();
     let directory = directory.path();
     fixture(directory);
-    let (_server, base) = start(directory);
+    let database = directory.join("contextist.db");
+    let mut rdf = Vec::new();
+    contextist::export_rdf(&database, "service-fixture", &mut rdf).unwrap();
+    let provenance = contextist::export_provenance(&database, WORK, 3, "service-fixture").unwrap();
+    let nodes = provenance["@graph"].as_array().unwrap();
+    let evidence_iri = nodes
+        .iter()
+        .find_map(|node| node["ctx:documentedBy"]["@id"].as_str())
+        .unwrap();
+    let revision_iri = nodes
+        .iter()
+        .find(|node| node["ctx:mappingVersion"] == 1)
+        .unwrap()["@id"]
+        .as_str()
+        .unwrap();
+    let rdf_text = std::str::from_utf8(&rdf).unwrap();
+    assert!(
+        rdf_text
+            .lines()
+            .any(|line| line.contains(&format!("<{evidence_iri}>"))
+                && line.ends_with(&format!("<{revision_iri}> .")))
+    );
+    fs::write(directory.join("contextist.nq"), &rdf).unwrap();
+
+    assert_eq!(verify_mcp(directory, false), verify_mcp(directory, true));
+}
+
+fn verify_mcp(directory: &Path, graph: bool) -> Vec<Value> {
+    let policy = fs::read(directory.join("policy.json")).unwrap();
+    let (_server, base) = start(directory, graph);
     let token = format!("Authorization: Bearer {TOKEN}");
     let headers = [token.as_str(), "MCP-Protocol-Version: 2025-11-25"];
     assert_eq!(post(&base, "/mcp", json!({}), &[]).0, 401);
@@ -356,6 +393,8 @@ fn mcp_enforces_scoped_reads_and_saved_revisions() {
     );
     let denied = call("list_work", json!({}));
     assert_eq!(denied["result"]["structuredContent"]["works"], json!([]));
+    fs::write(directory.join("policy.json"), policy).unwrap();
+    vec![list, latest.clone(), historical.clone(), evidence.clone()]
 }
 
 #[test]
@@ -370,7 +409,7 @@ fn read_protocol_neither_creates_nor_migrates_a_database() {
     )
     .unwrap();
     fs::write(directory.path().join("token"), TOKEN).unwrap();
-    let (_server, base) = start(directory.path());
+    let (_server, base) = start(directory.path(), false);
     let token = format!("Authorization: Bearer {TOKEN}");
     let database = directory.path().join("contextist.db");
     let list = || {

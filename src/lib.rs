@@ -5,6 +5,8 @@ mod model;
 mod provenance;
 mod query;
 mod rationale;
+#[cfg(feature = "graph")]
+mod rdf_store;
 mod store;
 
 pub use agent::{ReadStore, SqliteReader, agent_read_response, agent_response};
@@ -13,6 +15,8 @@ pub use model::{Binding, Release, Snapshot};
 pub use provenance::{export_provenance, export_rationale};
 pub use query::handoff;
 pub use rationale::{Outcome, OutcomeStatus, OutcomeUpdate, RationaleSnapshot};
+#[cfg(feature = "graph")]
+pub use rdf_store::{RdfReader, export_rdf};
 pub use store::{Change, Head, Request, Store};
 
 use thiserror::Error;

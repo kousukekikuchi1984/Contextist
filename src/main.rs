@@ -28,6 +28,10 @@ fn run(args: &[String]) -> Result<()> {
         ["export-rationale", database, work, saved_revision, dataset] => {
             export_rationale(database, work, number(saved_revision, "revision")?, dataset)?
         }
+        #[cfg(feature = "graph")]
+        ["export-rdf", database, dataset] => {
+            return contextist::export_rdf(Path::new(database), dataset, io::stdout().lock());
+        }
         ["commit", database, work, request] => {
             let mut store = Store::open(database)?;
             json!(store.commit(work, &serde_json::from_slice(&fs::read(request)?)?)?)

@@ -13,7 +13,7 @@ use crate::store::{
 };
 use crate::{Result, Snapshot, require};
 
-const CT: &str = "https://github.com/kousukekikuchi1984/Contextist#";
+pub(crate) const CT: &str = "https://github.com/kousukekikuchi1984/Contextist#";
 
 /// Export a single saved revision under a caller-chosen, stable dataset identifier.
 pub fn export_provenance(
@@ -185,7 +185,7 @@ fn revision_node(iri: &str, work: &str, snapshot: &Snapshot) -> Value {
     })
 }
 
-fn resource_iri(dataset: &str, work: &str, kind: &str, key: &str) -> String {
+pub(crate) fn resource_iri(dataset: &str, work: &str, kind: &str, key: &str) -> String {
     let input = json!(["contextist:provenance:v1", dataset, work, kind, key]);
     let digest = Sha256::digest(input.to_string());
     let mut bytes = [0u8; 16];
