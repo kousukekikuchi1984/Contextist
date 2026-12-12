@@ -15,3 +15,4 @@ COPY --from=builder /build/target/release/contextist-service /usr/local/bin/cont
 USER 10001:10001
 EXPOSE 8000
 ENTRYPOINT ["/usr/local/bin/contextist-service", "--bind", "0.0.0.0:8000"]
+CMD ["--rdf", "/data/contextist.nq"]

@@ -67,8 +67,11 @@ impl Backend {
 #[derive(Parser)]
 #[command(about = "Read-only Contextist MCP service")]
 struct Options {
-    #[arg(long, default_value = "/data/contextist.db")]
-    db: PathBuf,
+    #[arg(long, conflicts_with = "rdf")]
+    db: Option<PathBuf>,
+    /// Load a Contextist N-Quads dataset into the embedded RDF graph store.
+    #[arg(long)]
+    rdf: Option<PathBuf>,
     #[arg(long, default_value = "/config/policy.json")]
     policy: PathBuf,
     #[arg(long, default_value = "/config/token")]
@@ -145,7 +148,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }) {
         return Err("use explicit host names or IPv4 addresses".into());
     }
-    let store = Arc::new(contextist::SqliteReader(options.db));
+    let store: Arc<dyn contextist::ReadStore> = match options.rdf {
+        Some(path) => Arc::new(contextist::RdfReader::open(path)?),
+        None => Arc::new(contextist::SqliteReader(
+            options
+                .db
+                .unwrap_or_else(|| PathBuf::from("/data/contextist.db")),
+        )),
+    };
     let backend = Backend {
         store,
         policy: options.policy,
