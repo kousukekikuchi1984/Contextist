@@ -20,6 +20,8 @@ The PoC models a work item, its objectives and constraints, and the records invo
 
 A new decision supersedes an earlier decision with a same-work link. Preserve the earlier decision and its provenance. For the PoC an active decision has no incoming supersession edge. Acyclicity and the presence of objective and authorizer links are checked before loading. Production policy still has to settle how to withdraw a decision, how to resolve competing successors, and when a scope-level constraint applies to a work.
 
+The [local agent interface](agent-operations.md) provides typed updates and revision-bound context with supplemental limits. A protected host policy identifies the caller and controls its allowed work and operations. The [Delegist handoff scenario](../poc/delegist-dogfood/README.md) exercises replacement-agent recovery in a separate database.
+
 ## Mandatory context retrieval
 
 Each operation needs an explicit inclusion rule. Handoff in the PoC includes all constraints linked to the work, even if absent from individual decision links. This is why the accounting freeze appears when the next step is reviewing a catalog preview. Evidence linked to active decisions is mandatory. Pending proposals, observations, and domain risk records are supplemental in this experiment. A domain can propose making a supplemental class mandatory for a specific operation by changing a versioned retrieval contract.

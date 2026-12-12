@@ -1,4 +1,4 @@
-use std::{env, fs, process::ExitCode};
+use std::{env, fs, io, path::Path, process::ExitCode};
 
 use contextist::{
     Binding, Error, Head, Result, Store, export_provenance, export_rationale, handoff,
@@ -6,8 +6,7 @@ use contextist::{
 };
 use serde_json::json;
 
-fn run() -> Result<()> {
-    let args: Vec<_> = env::args().skip(1).collect();
+fn run(args: &[String]) -> Result<()> {
     let output = match args
         .iter()
         .map(String::as_str)
@@ -115,6 +114,7 @@ fn run() -> Result<()> {
         _ => {
             return Err(Error::Invalid(
                 "Usage: contextist COMMAND DB ...\n\
+             agent DB POLICY < REQUEST.json\n\
              import DB WORK FIXTURE | handoff DB WORK [REVISION]\n\
              export-prov DB WORK REVISION DATASET | export-rationale DB WORK REVISION DATASET\n\
              commit DB WORK REQUEST | commit-as DB WORK PRINCIPAL REQUEST\n\
@@ -151,7 +151,20 @@ fn binding(id: &str, digest: &str) -> Binding {
 }
 
 fn main() -> ExitCode {
-    match run() {
+    let args: Vec<_> = env::args().skip(1).collect();
+    if let [command, database, policy] = args.as_slice()
+        && command == "agent"
+    {
+        let (success, response) =
+            contextist::agent_response(Path::new(database), Path::new(policy), io::stdin().lock());
+        println!("{response}");
+        return if success {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        };
+    }
+    match run(&args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");

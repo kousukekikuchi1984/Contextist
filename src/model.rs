@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::{Result, require};
+use crate::{Change, Error, Result, require};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Release {
@@ -193,6 +193,178 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    pub(crate) fn new_work(work: &str, title: &str) -> Result<Self> {
+        require(!title.trim().is_empty(), || "work title is required".into())?;
+        let snapshot = Self {
+            revision: 1,
+            parent: 0,
+            release: Release::V1.binding(),
+            entities: vec![Entity {
+                id: work.into(),
+                kind: Kind::Work,
+                fields: BTreeMap::from([
+                    (":work/key".into(), json!(work)),
+                    (":work/title".into(), json!(title)),
+                ]),
+            }],
+            links: Vec::new(),
+        };
+        snapshot.validate_work(work)?;
+        Ok(snapshot)
+    }
+
+    pub(crate) fn work_title(&self, work: &str) -> &str {
+        self.entities
+            .iter()
+            .find(|entity| entity.kind == Kind::Work && entity.id == work)
+            .and_then(|entity| entity.fields[":work/title"].as_str())
+            .expect("validated work snapshot")
+    }
+
+    pub(crate) fn evidence_references(&self) -> Vec<Value> {
+        let mut evidence: Vec<_> = self
+            .entities
+            .iter()
+            .filter(|entity| entity.kind == Kind::Evidence)
+            .collect();
+        evidence.sort_by_key(|entity| &entity.id);
+        evidence.into_iter().map(evidence_row).collect()
+    }
+
+    pub(crate) fn evidence_reference(&self, id: &str) -> Option<Value> {
+        self.entities
+            .iter()
+            .find(|entity| entity.kind == Kind::Evidence && entity.id == id)
+            .map(evidence_row)
+    }
+
+    pub(crate) fn observation_evidence(&self, id: &str) -> Vec<&str> {
+        let mut evidence: Vec<_> = self
+            .links
+            .iter()
+            .filter(|link| link.relation == Relation::DocumentedBy && link.from == id)
+            .map(|link| link.to.as_str())
+            .collect();
+        evidence.sort_unstable();
+        evidence
+    }
+
+    pub(crate) fn apply_operation(
+        &mut self,
+        work: &str,
+        principal: &str,
+        revision: i64,
+        change: &Change,
+    ) -> Result<()> {
+        let (id, kind, fields) = match change {
+            Change::RegisterObjective { id, text } => (
+                id,
+                Kind::Objective,
+                BTreeMap::from([
+                    (":objective/work".into(), json!(work)),
+                    (":objective/text".into(), record_text(text)?),
+                ]),
+            ),
+            Change::RegisterConstraint { id, text } => (
+                id,
+                Kind::Constraint,
+                BTreeMap::from([
+                    (":constraint/work".into(), json!(work)),
+                    (":constraint/text".into(), record_text(text)?),
+                ]),
+            ),
+            Change::RegisterEvidence { id, source } => (
+                id,
+                Kind::Evidence,
+                BTreeMap::from([
+                    (":evidence/work".into(), json!(work)),
+                    (":evidence/source".into(), record_text(source)?),
+                ]),
+            ),
+            Change::RegisterQuestion { id, text } => (
+                id,
+                Kind::OpenQuestion,
+                BTreeMap::from([
+                    (":open-question/work".into(), json!(work)),
+                    (":open-question/text".into(), record_text(text)?),
+                    (":open-question/state".into(), json!("open")),
+                ]),
+            ),
+            Change::ResolveQuestion { id } => {
+                let question = self
+                    .entities
+                    .iter_mut()
+                    .find(|entity| entity.id == *id && entity.kind == Kind::OpenQuestion)
+                    .ok_or_else(|| Error::Invalid(format!("unknown question {id}")))?;
+                require(question.fields[":open-question/state"] == "open", || {
+                    format!("question {id} is already resolved")
+                })?;
+                question
+                    .fields
+                    .insert(":open-question/state".into(), json!("resolved"));
+                return Ok(());
+            }
+            Change::SaveCheckpoint { id, next_step } => {
+                let fields = BTreeMap::from([
+                    (":checkpoint/work".into(), json!(work)),
+                    (":checkpoint/revision".into(), json!(revision)),
+                    (":checkpoint/next-step".into(), record_text(next_step)?),
+                ]);
+                if let Some(existing) = self.entities.iter_mut().find(|entity| entity.id == *id) {
+                    require(existing.kind == Kind::Checkpoint, || {
+                        format!("{id} is not a checkpoint")
+                    })?;
+                    existing.fields = fields;
+                    return Ok(());
+                }
+                (id, Kind::Checkpoint, fields)
+            }
+            Change::ConfirmDecision {
+                id,
+                text,
+                objective,
+                evidence,
+            } => {
+                require(valid_id(principal), || {
+                    "a canonical actor ID is required for decision confirmation".into()
+                })?;
+                if !self.entities.iter().any(|entity| entity.id == principal) {
+                    self.entities.push(Entity {
+                        id: principal.into(),
+                        kind: Kind::Actor,
+                        fields: BTreeMap::from([(":actor/name".into(), json!(principal))]),
+                    });
+                }
+                for (relation, to) in [
+                    (Relation::Supports, objective.as_str()),
+                    (Relation::SupportedBy, evidence.as_str()),
+                    (Relation::AuthorizedBy, principal),
+                ] {
+                    self.links.push(Link {
+                        relation,
+                        from: id.clone(),
+                        to: to.into(),
+                    });
+                }
+                (
+                    id,
+                    Kind::Decision,
+                    BTreeMap::from([
+                        (":decision/work".into(), json!(work)),
+                        (":decision/text".into(), record_text(text)?),
+                    ]),
+                )
+            }
+            _ => return Err(Error::Invalid("unsupported operational change".into())),
+        };
+        self.entities.push(Entity {
+            id: id.clone(),
+            kind,
+            fields,
+        });
+        Ok(())
+    }
+
     pub(crate) fn validate(&self) -> Result<Release> {
         let release = Release::identify(&self.release)?;
         require(
@@ -496,4 +668,15 @@ pub(crate) fn valid_id(id: &str) -> bool {
     let mut bytes = id.bytes();
     bytes.next().is_some_and(|byte| byte.is_ascii_lowercase())
         && bytes.all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+}
+
+fn record_text(value: &str) -> Result<Value> {
+    require(!value.trim().is_empty(), || {
+        "record text or reference is required".into()
+    })?;
+    Ok(json!(value))
+}
+
+fn evidence_row(entity: &Entity) -> Value {
+    json!({ "?evidence": entity.id, "?source": entity.fields[":evidence/source"] })
 }
