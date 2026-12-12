@@ -7,7 +7,7 @@ mod query;
 mod rationale;
 mod store;
 
-pub use agent::agent_response;
+pub use agent::{ReadStore, SqliteReader, agent_read_response, agent_response};
 pub use ir::handoff_from_ir;
 pub use model::{Binding, Release, Snapshot};
 pub use provenance::{export_provenance, export_rationale};

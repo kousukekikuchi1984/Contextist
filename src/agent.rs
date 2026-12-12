@@ -96,7 +96,54 @@ impl From<serde_json::Error> for AgentError {
 
 /// Serve one request. The deployment supplies a fixed, trusted database and policy path.
 pub fn agent_response(database: &Path, policy: &Path, input: impl Read) -> (bool, Value) {
-    match execute(database, policy, input) {
+    respond(policy, input, Access::Operational(database))
+}
+
+/// A backend must keep reads work-scoped and honor explicit revisions without fallback.
+pub trait ReadStore: Send + Sync {
+    fn read(&self, work: &str, revision: Option<i64>) -> crate::Result<(Head, crate::Snapshot)>;
+}
+
+pub struct SqliteReader(pub std::path::PathBuf);
+
+impl ReadStore for SqliteReader {
+    fn read(&self, work: &str, revision: Option<i64>) -> crate::Result<(Head, crate::Snapshot)> {
+        Store::open_read_only(&self.0)?.read(work, revision)
+    }
+}
+
+/// Serve one scoped read without changing the backing store.
+pub fn agent_read_response(
+    store: &dyn ReadStore,
+    policy: &Path,
+    input: impl Read,
+) -> (bool, Value) {
+    respond(policy, input, Access::ReadOnly(store))
+}
+
+enum Access<'a> {
+    Operational(&'a Path),
+    ReadOnly(&'a dyn ReadStore),
+}
+
+impl Access<'_> {
+    fn writer(&self) -> AgentResult<&Path> {
+        match self {
+            Self::Operational(path) => Ok(path),
+            Self::ReadOnly(_) => Err(AgentError::Forbidden),
+        }
+    }
+
+    fn read(&self, work: &str, revision: Option<i64>) -> crate::Result<(Head, crate::Snapshot)> {
+        match self {
+            Self::Operational(path) => Store::open(path)?.read(work, revision),
+            Self::ReadOnly(store) => store.read(work, revision),
+        }
+    }
+}
+
+fn respond(policy: &Path, input: impl Read, access: Access<'_>) -> (bool, Value) {
+    match execute(policy, input, access) {
         Ok(result) => (
             true,
             json!({ "protocol": PROTOCOL, "ok": true, "result": result }),
@@ -108,7 +155,7 @@ pub fn agent_response(database: &Path, policy: &Path, input: impl Read) -> (bool
     }
 }
 
-fn execute(database: &Path, policy: &Path, input: impl Read) -> AgentResult<Value> {
+fn execute(policy: &Path, input: impl Read, access: Access<'_>) -> AgentResult<Value> {
     let request: Message =
         serde_json::from_reader(input).map_err(|_| AgentError::InvalidRequest)?;
     if request.protocol != PROTOCOL {
@@ -123,13 +170,20 @@ fn execute(database: &Path, policy: &Path, input: impl Read) -> AgentResult<Valu
 
     match request.operation {
         Operation::ListWork => {
-            let store = Store::open(database)?;
+            let operational = match access {
+                Access::Operational(path) => Some(Store::open(path)?),
+                Access::ReadOnly(_) => None,
+            };
             let mut works = Vec::new();
             for work in policy.work.keys() {
                 if policy.authorize(work, Capability::Read).is_err() {
                     continue;
                 }
-                match store.read(work, None) {
+                let saved = match &operational {
+                    Some(store) => store.read(work, None),
+                    None => access.read(work, None),
+                };
+                match saved {
                     Ok((head, snapshot)) => works.push(json!({
                         "work": work, "title": snapshot.work_title(work), "head": head
                     })),
@@ -144,6 +198,7 @@ fn execute(database: &Path, policy: &Path, input: impl Read) -> AgentResult<Valu
             title,
             command_id,
         } => {
+            let database = access.writer()?;
             policy.authorize(&work, Capability::Initialize)?;
             commit(
                 database,
@@ -164,14 +219,15 @@ fn execute(database: &Path, policy: &Path, input: impl Read) -> AgentResult<Valu
             if limit > MAX_ROWS || revision.is_some_and(|revision| revision <= 0) {
                 return Err(AgentError::InvalidRequest);
             }
-            context(database, &work, revision, limit)
+            let (head, snapshot) = access.read(&work, revision)?;
+            context(head, &snapshot, &work, limit)
         }
         Operation::ReadEvidence { work, id, revision } => {
             policy.authorize(&work, Capability::Read)?;
             if revision.is_some_and(|revision| revision <= 0) {
                 return Err(AgentError::InvalidRequest);
             }
-            let (head, snapshot) = Store::open(database)?.read(&work, revision)?;
+            let (head, snapshot) = access.read(&work, revision)?;
             let evidence = snapshot
                 .evidence_reference(&id)
                 .ok_or(AgentError::EvidenceNotFound)?;
@@ -183,6 +239,7 @@ fn execute(database: &Path, policy: &Path, input: impl Read) -> AgentResult<Valu
             command_id,
             change,
         } => {
+            let database = access.writer()?;
             let capability = match &change {
                 Change::RegisterObjective { .. } | Change::RegisterConstraint { .. } => {
                     Capability::Plan
@@ -218,9 +275,8 @@ fn commit(
     Ok(json!({ "work": work, "head": head }))
 }
 
-fn context(database: &Path, work: &str, revision: Option<i64>, limit: usize) -> AgentResult<Value> {
-    let (head, snapshot) = Store::open(database)?.read(work, revision)?;
-    let mut full = handoff(&snapshot, work)?;
+fn context(head: Head, snapshot: &crate::Snapshot, work: &str, limit: usize) -> AgentResult<Value> {
+    let mut full = handoff(snapshot, work)?;
     let optional = full["optional"]
         .as_object_mut()
         .expect("handoff optional sections");
