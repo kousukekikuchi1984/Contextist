@@ -25,7 +25,7 @@ jobs:
       - name: Build and test Contextist
         run: |
           rustup toolchain install 1.90.0 --profile minimal
-          cargo +1.90.0 test --locked
+          cargo +1.90.0 test --locked --features service
           cargo +1.90.0 build --locked
       - name: Parse and query the JSON-LD output
         run: |

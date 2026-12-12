@@ -1,6 +1,6 @@
 use std::{path::Path, time::Duration};
 
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 
 use crate::governance::{GOVERNANCE_SCHEMA, authorized_snapshot};
@@ -94,7 +94,7 @@ pub(crate) fn database_version(connection: &Connection) -> Result<i64> {
 pub(crate) fn readable_database_version(connection: &Connection) -> Result<i64> {
     let version = database_version(connection)?;
     require((1..=DATABASE_VERSION).contains(&version), || {
-        "unsupported Contextist database version for export".into()
+        "unsupported Contextist database version for read-only access".into()
     })?;
     Ok(version)
 }
@@ -124,6 +124,13 @@ PRAGMA user_version = 1;
 ";
 
 impl Store {
+    pub(crate) fn open_read_only(path: &Path) -> Result<Self> {
+        let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        connection.busy_timeout(Duration::from_secs(5))?;
+        readable_database_version(&connection)?;
+        Ok(Self { connection })
+    }
+
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let mut connection = Connection::open(path)?;
         connection.busy_timeout(Duration::from_secs(5))?;
