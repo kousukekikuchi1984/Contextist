@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, fs::File, io::Read, path::Path};
 
 use rusqlite::ErrorCode;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{Change, Error, Head, Request, Store, handoff};
@@ -11,23 +11,31 @@ const DEFAULT_ROWS: usize = 20;
 const MAX_ROWS: usize = 100;
 const MAX_ROW_BYTES: usize = 32 * 1024;
 
-#[derive(Clone, Copy, Deserialize, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Capability {
+pub enum Capability {
     Read,
     Initialize,
     Plan,
     Update,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Policy {
-    principal: String,
-    work: BTreeMap<String, Vec<Capability>>,
+pub struct AgentPolicy {
+    pub principal: String,
+    pub work: BTreeMap<String, Vec<Capability>>,
 }
 
-impl Policy {
+impl AgentPolicy {
+    pub fn load(path: &Path) -> crate::Result<Self> {
+        let policy: Self = serde_json::from_reader(File::open(path)?)?;
+        crate::require(!policy.principal.trim().is_empty(), || {
+            "a policy principal is required".into()
+        })?;
+        Ok(policy)
+    }
+
     fn authorize(&self, work: &str, capability: Capability) -> AgentResult<()> {
         if self.work.get(work).is_some_and(|permissions| {
             permissions.contains(&Capability::Read) && permissions.contains(&capability)
@@ -40,7 +48,7 @@ impl Policy {
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
-enum Operation {
+pub enum AgentOperation {
     ListWork,
     Initialize {
         work: String,
@@ -69,7 +77,7 @@ enum Operation {
 #[serde(deny_unknown_fields)]
 struct Message {
     protocol: u32,
-    operation: Operation,
+    operation: AgentOperation,
 }
 
 enum AgentError {
@@ -121,24 +129,86 @@ pub fn agent_read_response(
     respond(policy, input, Access::ReadOnly(store))
 }
 
+/// Execute a typed request with a policy established by an authenticated transport.
+pub fn agent_service_response(
+    store: &dyn ReadStore,
+    database: Option<&Path>,
+    policy: &AgentPolicy,
+    operation: AgentOperation,
+) -> std::result::Result<Value, Value> {
+    execute_operation(policy, operation, Access::Service { store, database })
+        .map_err(AgentError::details)
+}
+
 enum Access<'a> {
     Operational(&'a Path),
     ReadOnly(&'a dyn ReadStore),
+    Service {
+        store: &'a dyn ReadStore,
+        database: Option<&'a Path>,
+    },
 }
 
 impl Access<'_> {
     fn writer(&self) -> AgentResult<&Path> {
         match self {
-            Self::Operational(path) => Ok(path),
-            Self::ReadOnly(_) => Err(AgentError::Forbidden),
+            Self::Operational(path)
+            | Self::Service {
+                database: Some(path),
+                ..
+            } => Ok(path),
+            _ => Err(AgentError::Forbidden),
         }
     }
 
     fn read(&self, work: &str, revision: Option<i64>) -> crate::Result<(Head, crate::Snapshot)> {
         match self {
             Self::Operational(path) => Store::open(path)?.read(work, revision),
-            Self::ReadOnly(store) => store.read(work, revision),
+            Self::ReadOnly(store) | Self::Service { store, .. } => store.read(work, revision),
         }
+    }
+
+    fn commit(
+        &self,
+        policy: &AgentPolicy,
+        work: String,
+        expected: Head,
+        command_id: String,
+        change: Change,
+    ) -> AgentResult<Value> {
+        let request = Request {
+            expected,
+            command_id,
+            actor: policy.principal.clone(),
+            change,
+        };
+        let path = self.writer()?;
+        if matches!(self, Self::Service { .. }) {
+            let record = match &request.change {
+                Change::InitializeWork { .. } => work.as_str(),
+                Change::RegisterObjective { id, .. }
+                | Change::RegisterConstraint { id, .. }
+                | Change::RecordObservation { id, .. }
+                | Change::RegisterEvidence { id, .. }
+                | Change::SaveCheckpoint { id, .. }
+                | Change::RegisterQuestion { id, .. }
+                | Change::ResolveQuestion { id, .. } => id.as_str(),
+                _ => return Err(AgentError::Forbidden),
+            };
+            let receipt = Store::open_current(path)?.commit_with_receipt(
+                &work,
+                &policy.principal,
+                &request,
+            )?;
+            return Ok(json!({
+                "work": work,
+                "id": record,
+                "head": receipt.head,
+                "status": if receipt.replayed { "replayed" } else { "committed" },
+            }));
+        }
+        let head = Store::open(path)?.commit_as(&work, &policy.principal, &request)?;
+        Ok(json!({ "work": work, "head": head }))
     }
 }
 
@@ -161,18 +231,20 @@ fn execute(policy: &Path, input: impl Read, access: Access<'_>) -> AgentResult<V
     if request.protocol != PROTOCOL {
         return Err(AgentError::InvalidRequest);
     }
-    let policy: Policy = File::open(policy)
-        .map_err(|_| AgentError::InvalidPolicy)
-        .and_then(|file| serde_json::from_reader(file).map_err(|_| AgentError::InvalidPolicy))?;
-    if policy.principal.trim().is_empty() {
-        return Err(AgentError::InvalidPolicy);
-    }
+    let policy = AgentPolicy::load(policy).map_err(|_| AgentError::InvalidPolicy)?;
+    execute_operation(&policy, request.operation, access)
+}
 
-    match request.operation {
-        Operation::ListWork => {
+fn execute_operation(
+    policy: &AgentPolicy,
+    operation: AgentOperation,
+    access: Access<'_>,
+) -> AgentResult<Value> {
+    match operation {
+        AgentOperation::ListWork => {
             let operational = match access {
                 Access::Operational(path) => Some(Store::open(path)?),
-                Access::ReadOnly(_) => None,
+                Access::ReadOnly(_) | Access::Service { .. } => None,
             };
             let mut works = Vec::new();
             for work in policy.work.keys() {
@@ -193,23 +265,21 @@ fn execute(policy: &Path, input: impl Read, access: Access<'_>) -> AgentResult<V
             }
             Ok(json!({ "works": works }))
         }
-        Operation::Initialize {
+        AgentOperation::Initialize {
             work,
             title,
             command_id,
         } => {
-            let database = access.writer()?;
             policy.authorize(&work, Capability::Initialize)?;
-            commit(
-                database,
-                &policy,
+            access.commit(
+                policy,
                 work,
                 Head::UNINITIALIZED,
                 command_id,
                 Change::InitializeWork { title },
             )
         }
-        Operation::Read {
+        AgentOperation::Read {
             work,
             revision,
             supplemental_limit,
@@ -222,7 +292,7 @@ fn execute(policy: &Path, input: impl Read, access: Access<'_>) -> AgentResult<V
             let (head, snapshot) = access.read(&work, revision)?;
             context(head, &snapshot, &work, limit)
         }
-        Operation::ReadEvidence { work, id, revision } => {
+        AgentOperation::ReadEvidence { work, id, revision } => {
             policy.authorize(&work, Capability::Read)?;
             if revision.is_some_and(|revision| revision <= 0) {
                 return Err(AgentError::InvalidRequest);
@@ -233,13 +303,12 @@ fn execute(policy: &Path, input: impl Read, access: Access<'_>) -> AgentResult<V
                 .ok_or(AgentError::EvidenceNotFound)?;
             Ok(json!({ "work": work, "head": head, "evidence": evidence }))
         }
-        Operation::Commit {
+        AgentOperation::Commit {
             work,
             expected,
             command_id,
             change,
         } => {
-            let database = access.writer()?;
             let capability = match &change {
                 Change::RegisterObjective { .. } | Change::RegisterConstraint { .. } => {
                     Capability::Plan
@@ -252,27 +321,9 @@ fn execute(policy: &Path, input: impl Read, access: Access<'_>) -> AgentResult<V
                 _ => return Err(AgentError::Forbidden),
             };
             policy.authorize(&work, capability)?;
-            commit(database, &policy, work, expected, command_id, change)
+            access.commit(policy, work, expected, command_id, change)
         }
     }
-}
-
-fn commit(
-    database: &Path,
-    policy: &Policy,
-    work: String,
-    expected: Head,
-    command_id: String,
-    change: Change,
-) -> AgentResult<Value> {
-    let request = Request {
-        expected,
-        command_id,
-        actor: policy.principal.clone(),
-        change,
-    };
-    let head = Store::open(database)?.commit_as(&work, &policy.principal, &request)?;
-    Ok(json!({ "work": work, "head": head }))
 }
 
 fn context(head: Head, snapshot: &crate::Snapshot, work: &str, limit: usize) -> AgentResult<Value> {

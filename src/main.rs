@@ -13,6 +13,10 @@ fn run(args: &[String]) -> Result<()> {
         .collect::<Vec<_>>()
         .as_slice()
     {
+        ["init-db", database] => {
+            Store::open(database)?;
+            json!(null)
+        }
         ["import", database, work, fixture] => {
             let mut store = Store::open(database)?;
             json!(store.import(work, serde_json::from_slice(&fs::read(fixture)?)?)?)
@@ -119,7 +123,7 @@ fn run(args: &[String]) -> Result<()> {
             return Err(Error::Invalid(
                 "Usage: contextist COMMAND DB ...\n\
              agent DB POLICY < REQUEST.json\n\
-             import DB WORK FIXTURE | handoff DB WORK [REVISION]\n\
+             init-db DB | import DB WORK FIXTURE | handoff DB WORK [REVISION]\n\
              export-prov DB WORK REVISION DATASET | export-rationale DB WORK REVISION DATASET\n\
              commit DB WORK REQUEST | commit-as DB WORK PRINCIPAL REQUEST\n\
              publish DB RELEASE DIGEST IR | approve DB WORK PRINCIPAL RELEASE DIGEST\n\

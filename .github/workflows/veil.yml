@@ -36,9 +36,9 @@ jobs:
           test: false
       - name: Check Contextist activation
         run: sh formal/verify.sh .veil-upstream
-      - name: Check Contextist agent initialization and checkpoint properties
+      - name: Check agent authority and checkpoint properties in Lean
         run: |
           lean_toolchain=$(cat .veil-upstream/lean-toolchain)
           elan run "$lean_toolchain" lean -DwarningAsError=true formal/AgentOperations.lean
-      - name: Check the read protocol and rejection mutations
+      - name: Check MCP read and private write protocols in Veil
         run: sh formal/verify-read-protocol.sh .veil-upstream

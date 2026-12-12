@@ -1,13 +1,13 @@
 # Contextist remote read contract
 
-MCP exposes the three Contextist protocol 1 queries `list_work`, `read`, and `read_evidence`. The SQLite and RDF backends share the work policy, stored revision semantics, and handoff projection. The HTTP service is read-only.
+MCP exposes the three Contextist protocol 1 queries `list_work`, `read`, and `read_evidence`. The SQLite and RDF backends share the work policy, stored revision semantics, and handoff projection. This contract covers the read surface. The [private SQLite configuration](private-agent-mcp.md) can expose additional write tools.
 
 ## Request admission and revision selection
 
-- Each HTTP request must use an allowed Host and a valid bearer credential. The service rejects requests with an Origin header. An MCP initialization, protocol version, or session header supplies no authority. The operator binds the credential to a policy file and the service reloads that policy for each agent query. A request cannot supply a principal, policy path, or database path.
+- Each HTTP request must use an allowed Host and a valid bearer credential. The service rejects requests with an Origin header. An MCP initialization, protocol version, or session header supplies no authority. The operator binds the credential to grants in the private authorization database or a legacy policy file. Each query uses current grants at admission. A request cannot supply a principal, policy path, or database path.
 - `list_work` returns only initialized work with a read grant. For `read` and `read_evidence`, work authorization is evaluated before store lookup. A denied work produces `forbidden` without revealing whether it exists.
 - An omitted revision selects the head for that query. An explicit revision selects that exact saved revision and its generation and release. A missing revision returns `not_found`. Evidence IDs are resolved within the requested work and snapshot. A reference found only at another revision or in another work cannot satisfy a lookup.
-- The service exposes no mutation or dispatch operation. It opens SQLite with read-only flags, so a request cannot create a missing database, migrate a schema, or append work state. Oxigraph loads a fixed RDF input at startup, and the service has no graph update path. Provisioning and migration use the operator CLI.
+- Read queries open SQLite with read-only flags, including when the server also offers SQLite writes. Oxigraph loads a fixed RDF input at startup. Provisioning and migration use the operator CLI.
 - Equivalent snapshots produce the same MCP response through both backends. The RDF bundle captures the exported heads. The SQLite head may advance after export. Use explicit revisions for reproducible comparisons.
 
 ## Wire representation
@@ -31,7 +31,7 @@ Lean and Veil assume a decoded request, an operator-owned policy, and abstract s
 
 ### Inspect the AEL bindings
 
-Use AEL 0.1.0 in a disposable SHA-1 Git repository. This leaves the original checkout and its Git settings untouched and works with builds of AEL that do not support SHA-256 repositories.
+Use AEL 0.1.0 in a disposable SHA-1 Git repository. This leaves the original checkout and its Git settings untouched and works with builds of AEL that do not support SHA-256 repositories. The slice contains the read and private write contracts.
 
 ```sh
 slice=$(mktemp -d)
@@ -39,12 +39,13 @@ mkdir -p "$slice/src/service" "$slice/formal" "$slice/tests"
 cp -R poc/read-protocol/.ael "$slice/.ael"
 cp src/agent.rs src/store.rs src/rdf_store.rs "$slice/src/"
 cp src/service/*.rs "$slice/src/service/"
-cp formal/ReadProtocol*.lean "$slice/formal/"
+cp formal/ReadProtocol*.lean formal/AgentOperations.lean formal/Activation.lean formal/PrivateMcpVeil.lean "$slice/formal/"
 cp tests/service.rs "$slice/tests/"
 git -C "$slice" init -q --object-format=sha1
 git -C "$slice" add .
 (cd "$slice" && ael check --no-daemon --json &&
-  ael inspect --no-daemon --json invariant.remote_read_contract)
+  ael inspect --no-daemon --json invariant.remote_read_contract &&
+  ael inspect --no-daemon --json invariant.private_mcp_write_contract)
 ```
 
 The slice has no specification lock, so the `drift/needs-lock` warning is expected. AEL does not resolve Lean theorem identifiers. Run the Lean compiler on the linked source and use the theorem names in that file when reviewing the contract.

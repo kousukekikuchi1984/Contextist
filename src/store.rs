@@ -85,6 +85,11 @@ pub struct Store {
     pub(crate) connection: Connection,
 }
 
+pub(crate) struct CommitReceipt {
+    pub head: Head,
+    pub replayed: bool,
+}
+
 pub(crate) const DATABASE_VERSION: i64 = 3;
 
 pub(crate) fn database_version(connection: &Connection) -> Result<i64> {
@@ -155,6 +160,17 @@ impl Store {
         Ok(Self { connection })
     }
 
+    /// Open a provisioned writer without creating or migrating a database.
+    pub fn open_current(path: &Path) -> Result<Self> {
+        let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        connection.busy_timeout(Duration::from_secs(5))?;
+        connection.execute_batch("PRAGMA foreign_keys = ON; PRAGMA synchronous = FULL;")?;
+        require(database_version(&connection)? == DATABASE_VERSION, || {
+            "provision the current Contextist database with the operator CLI".into()
+        })?;
+        Ok(Self { connection })
+    }
+
     pub fn import(&mut self, work: &str, snapshot: Snapshot) -> Result<Head> {
         let snapshot = snapshot.select(work)?;
         require(snapshot.validate_work(work)? == Release::V1, || {
@@ -200,6 +216,15 @@ impl Store {
 
     /// The caller supplies the principal established at its trust boundary.
     pub fn commit_as(&mut self, work: &str, principal: &str, request: &Request) -> Result<Head> {
+        Ok(self.commit_with_receipt(work, principal, request)?.head)
+    }
+
+    pub(crate) fn commit_with_receipt(
+        &mut self,
+        work: &str,
+        principal: &str,
+        request: &Request,
+    ) -> Result<CommitReceipt> {
         require(
             !request.command_id.trim().is_empty() && !request.actor.trim().is_empty(),
             || "actor and command ID are required".into(),
@@ -234,7 +259,10 @@ impl Store {
             if request_json != recorded {
                 return Err(Error::CommandReuse(request.command_id.clone()));
             }
-            return Ok(head);
+            return Ok(CommitReceipt {
+                head,
+                replayed: true,
+            });
         }
 
         if let Change::InitializeWork { title } = &request.change {
@@ -256,7 +284,10 @@ impl Store {
             )?;
             insert_receipt(&tx, work, request, &request_json, head)?;
             tx.commit()?;
-            return Ok(head);
+            return Ok(CommitReceipt {
+                head,
+                replayed: false,
+            });
         }
 
         let (current, mut snapshot) = required_read(&tx, work, None)?;
@@ -306,7 +337,10 @@ impl Store {
         )?;
         insert_receipt(&tx, work, request, &request_json, head)?;
         tx.commit()?;
-        Ok(head)
+        Ok(CommitReceipt {
+            head,
+            replayed: false,
+        })
     }
 }
 

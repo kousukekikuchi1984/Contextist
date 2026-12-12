@@ -8,6 +8,7 @@ This repository contains the initial design, an Open Ontology experiment, and a 
 
 - [Run the durable Rust prototype](docs/durable-rust.md)
 - [Run Contextist over MCP with an RDF graph store in Docker](docs/mcp.md)
+- [Run a private MCP instance with individual credentials and work updates](docs/private-agent-mcp.md)
 - [Run the Open Ontology PoC and automated tests](poc/open-ontology/README.md)
 - [Context architecture](docs/architecture.md) and [ontology evolution](docs/ontology-evolution.md)
 - [Open Ontology investigation](docs/research/open-ontology.md) and [adoption decision record](docs/adr/0001-ontology-foundation.md)
