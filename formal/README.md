@@ -41,3 +41,14 @@ Rust integration tests exercise the same successful activation and revocation se
 ```sh
 elan run leanprover/lean4:v4.35.0 lean -DwarningAsError=true formal/AgentOperations.lean
 ```
+
+## Remote read protocol
+
+[ReadProtocol.lean](ReadProtocol.lean) checks authentication, scoped listing, and exact saved-revision semantics. [ReadProtocolVeil.lean](ReadProtocolVeil.lean) checks authorization and revision selection under policy and head changes. With the same built Veil checkout used above:
+
+```sh
+sh formal/verify-read-protocol.sh /tmp/contextist-veil
+cargo test --locked --features service --test service
+```
+
+The [read protocol contract](../docs/read-protocol.md) describes the wire behavior and the limits of the model-to-implementation correspondence.

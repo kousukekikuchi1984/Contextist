@@ -40,3 +40,5 @@ jobs:
         run: |
           lean_toolchain=$(cat .veil-upstream/lean-toolchain)
           elan run "$lean_toolchain" lean -DwarningAsError=true formal/AgentOperations.lean
+      - name: Check the read protocol and rejection mutations
+        run: sh formal/verify-read-protocol.sh .veil-upstream
