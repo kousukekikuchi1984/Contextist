@@ -1,6 +1,13 @@
 # Contextist
 
-Contextist is a proposed durable context layer for AI agents that plan, coordinate, decide, and evaluate work. Context belongs to the work. A replacement agent can resume from a work identifier, its objectives and constraints, the decisions in force, and the evidence behind them.
+```mermaid
+flowchart LR
+  A["Agent A · records a decision"] --> S["Contextist · versioned work"]
+  S --> W["Objectives · constraints · decisions · evidence"]
+  W --> B["Agent B · resumes by work ID"]
+```
+
+Contextist is a durable context layer prototype for AI agents that plan, coordinate, decide, and evaluate work. Context belongs to the work. A replacement agent can resume from a work identifier, its objectives and constraints, the decisions in force, and the evidence behind them.
 
 In the Software Factory, the Outer Loop Agent consumes this context. Allocist assigns resources, Delegist hands off execution, and the execution runtime manages agent lifecycles and isolation. Each component can operate independently.
 
